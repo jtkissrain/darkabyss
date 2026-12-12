@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.local
+*.log
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local-only Visual Workshop Editor (kept out of GitHub repo; custom assets & game-config.json in public/ are preserved!)
+src/editor/
+

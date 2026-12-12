@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>暗渊幸存者 v3.0 · Abyss Survivors</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Noto+Serif+SC:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 60fps High-DPI Battle Canvas -->
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Ultimate Cut-In Cinematic Flash -->
+      <div id="ult-cutin" class="hidden">
+        <div class="ult-cutin-strip">
+          <img id="ult-cutin-img" src="" alt="Hero" />
+          <div class="ult-cutin-text">
+            <div class="ult-cutin-kicker">奥义爆发 · ULTIMATE</div>
+            <div id="ult-cutin-name" class="ult-cutin-name"></div>
+            <div id="ult-cutin-quote" class="ult-cutin-quote"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Game HUD -->
+      <div id="hud-layer" class="hidden">
+        <div class="xp-bar-shell">
+          <div id="xp-bar-fill" class="xp-bar-fill"></div>
+          <div id="xp-level-badge" class="xp-level-badge">LV. 1</div>
+        </div>
+
+        <div class="hud-top-row">
+          <!-- Left: Hero Medallion + HP/Shield + Unique Mechanic + Element Resonance + Loadout -->
+          <div class="hud-hero-panel">
+            <div class="hud-portrait-wrap">
+              <img id="hud-portrait" src="" alt="Hero" />
+            </div>
+            <div class="hud-hero-meta">
+              <div class="hud-hero-title-row">
+                <span id="hud-hero-name" class="hud-hero-name"></span>
+                <span id="hud-hp-text" class="hud-hp-text">100 / 100</span>
+              </div>
+              <div class="hud-hp-bar">
+                <div id="hud-hp-fill" class="hud-hp-fill"></div>
+                <div id="hud-shield-fill" class="hud-shield-fill"></div>
+              </div>
+              <div class="hud-mech-row">
+                <span id="hud-mech-label" class="hud-mech-label">专属机制</span>
+                <div class="hud-mech-bar">
+                  <div id="hud-mech-fill" class="hud-mech-fill"></div>
+                </div>
+              </div>
+              <div class="hud-slots-row">
+                <div id="hud-elements" class="hud-blessings-row"></div>
+                <div id="hud-weapons" class="hud-slots"></div>
+                <div id="hud-passives" class="hud-slots hud-slots-passive"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Center: Timer, Phase & Counters -->
+          <div class="hud-center-cluster">
+            <div id="hud-stage-tag" class="hud-stage-tag">血月古堡庭院 · 普通 · 前期</div>
+            <div id="hud-timer" class="hud-timer">00:00 / 10:00</div>
+            <div class="hud-sub-stats">
+              <span>☠ <b id="hud-kills">0</b></span>
+              <span>👾 <b id="hud-enemies">0</b></span>
+              <span>♛ <b id="hud-gold">0</b></span>
+              <span class="hud-fps" id="hud-fps">60 FPS</span>
+            </div>
+          </div>
+
+          <!-- Right: Quick Anti-Glare & Gameplay Controls -->
+          <div class="hud-controls">
+            <button id="btn-fx-toggle" class="hud-icon-btn" title="切换特效亮度档位防止后期光污染">特效：中</button>
+            <button id="btn-dmgnum-toggle" class="hud-icon-btn" title="切换伤害飘字显示">飘字：全</button>
+            <button id="btn-shake-toggle" class="hud-icon-btn" title="切换屏幕震动强度">震屏：微弱</button>
+            <button id="btn-aim-toggle" class="hud-icon-btn" title="切换瞄准模式 (Tab)">自动瞄准</button>
+            <button id="btn-audio-toggle" class="hud-icon-btn" title="开关音乐/音效">🔊 音效开</button>
+            <button id="btn-codex-hud" class="hud-icon-btn" title="查看5元素15武器与超武图鉴">📖 图鉴</button>
+            <button id="btn-pause" class="hud-icon-btn" title="暂停游戏 (Esc)">⏸ 暂停</button>
+          </div>
+        </div>
+
+        <!-- Boss Health Bar -->
+        <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+          <div id="boss-name" class="boss-name">深渊首领</div>
+          <div class="boss-hp-shell">
+            <div id="boss-hp-fill" class="boss-hp-fill"></div>
+          </div>
+        </div>
+
+        <!-- Event Banner -->
+        <div id="event-banner" class="event-banner hidden"></div>
+
+        <!-- Bottom Ultimate Trigger -->
+        <div class="hud-bottom-bar">
+          <button id="btn-ult" class="ult-btn ready">
+            <div id="ult-fill" class="ult-fill"></div>
+            <div class="ult-btn-content">
+              <span class="ult-key">SPACE</span>
+              <span id="ult-btn-name" class="ult-btn-name">奥义技能</span>
+              <span id="ult-btn-status" class="ult-btn-status">已就绪！</span>
+            </div>
+          </button>
+          <div class="controls-hint">WASD / 方向键移动 · SPACE 奥义 · TAB 切换瞄准 · ESC 暂停</div>
+        </div>
+      </div>
+
+      <!-- Main Title & Character Select Screen -->
+      <div id="menu-screen">
+        <div id="menu-bg-el" class="menu-bg" style="background-image: url('./assets/title-bg.jpg')"></div>
+        <div class="menu-scrim"></div>
+
+        <div class="menu-container">
+          <header class="menu-header">
+            <div class="menu-eyebrow">DARK ARCANE ROGUELITE SURVIVORS · V3.0</div>
+            <h1 class="menu-title">暗渊幸存者</h1>
+            <p class="menu-subtitle">5 元素 × 15 武器共鸣反应 · 角色元素亲和 · 前中后三段高压死斗</p>
+
+            <div class="menu-top-bar">
+              <div class="meta-pill">♛ 深渊金币：<b id="menu-gold">0</b></div>
+              <div class="meta-pill">☠ 累计斩魔：<b id="menu-total-kills">0</b></div>
+              <div class="meta-pill">⌛ 最佳纪录：<b id="menu-best-time">00:00</b></div>
+              <button id="menu-fx-btn" class="meta-pill meta-pill-btn">✨ 特效：中</button>
+              <button id="menu-shake-btn" class="meta-pill meta-pill-btn">📳 震屏：微弱</button>
+              <button id="menu-audio-btn" class="meta-pill meta-pill-btn">🔊 音效：开</button>
+              <!-- Only revealed in local dev when src/editor/workshop.ts exists (excluded from GitHub!) -->
+              <button id="btn-open-workshop" class="meta-pill meta-pill-btn workshop-entry-btn hidden">🛠 暗渊工坊（贴图/数值编辑器）</button>
+            </div>
+          </header>
+
+          <!-- Stage & Difficulty Selector Strip -->
+          <section class="setup-strip">
+            <div class="setup-group">
+              <div class="setup-label">选择征战关卡（10 分钟）</div>
+              <div id="stage-selector" class="stage-selector"></div>
+            </div>
+            <div class="setup-group setup-group-diff">
+              <div class="setup-label">选择挑战难度</div>
+              <div id="diff-selector" class="diff-selector"></div>
+            </div>
+          </section>
+
+          <section id="char-grid" class="char-grid"></section>
+
+          <footer class="menu-actions">
+            <button id="btn-open-altar" class="btn-secondary">
+              <span class="btn-icon">✦</span> 暗黑祭坛（16 项成长）
+            </button>
+            <button id="btn-open-codex" class="btn-secondary">
+              <span class="btn-icon">📖</span> 5 元素 15 武器图鉴
+            </button>
+            <button id="btn-start-game" class="btn-primary">
+              <span class="btn-icon">⚔</span> 踏入暗渊 · 开始征战
+            </button>
+          </footer>
+        </div>
+      </div>
+
+      <!-- Level-Up Boon Selection Modal -->
+      <div id="levelup-modal" class="modal-overlay hidden">
+        <div class="modal-panel levelup-panel">
+          <div class="modal-kicker">深渊赐福 · LEVEL UP</div>
+          <h2 id="levelup-title" class="modal-title">等级提升！选择一项强化</h2>
+          <p id="levelup-hint" class="modal-hint">点击卡牌或按键盘 [1][2][3] 选择</p>
+          <div id="upgrade-cards" class="upgrade-cards"></div>
+          <div class="levelup-tools">
+            <button id="btn-reroll" class="btn-secondary btn-sm">🎲 刷新赐福 (<span id="reroll-count">0</span>)</button>
+            <button id="btn-banish" class="btn-ghost btn-sm">🚫 封印模式 (<span id="banish-count">0</span>)</button>
+            <button id="btn-auto-blood" class="btn-primary btn-sm hidden">⚡ 启用自动血月赐福（以后满级不再弹窗）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Boss Chest Reward Modal -->
+      <div id="chest-modal" class="modal-overlay hidden">
+        <div class="modal-panel chest-panel">
+          <div class="modal-kicker">鎏金秘宝 · TREASURE CHEST</div>
+          <div id="chest-icon" class="chest-icon">♛</div>
+          <h2 id="chest-title" class="modal-title">秘宝开启！</h2>
+          <p id="chest-desc" class="chest-desc"></p>
+          <div id="chest-gold" class="chest-gold">+10 金币</div>
+          <div class="modal-btn-stack">
+            <button id="btn-chest-close" class="btn-primary">收下秘宝 · 继续战斗</button>
+            <button id="btn-auto-chest" class="btn-secondary btn-sm hidden">⚡ 满级宝箱以后自动吸收（不再弹窗）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Modal -->
+      <div id="pause-modal" class="modal-overlay hidden">
+        <div class="modal-panel compact-panel">
+          <div class="modal-kicker">PAUSED</div>
+          <h2 class="modal-title">征战暂停</h2>
+          <p class="modal-hint">随时调节防光污染特效、自动赐福与震屏手感</p>
+          <div class="modal-btn-stack">
+            <button id="btn-resume" class="btn-primary">继续战斗</button>
+            <button id="btn-pause-codex" class="btn-secondary">📖 查看 5 元素与 15 超武图鉴</button>
+            <button id="btn-pause-fx" class="btn-ghost">✨ 特效亮度：中</button>
+            <button id="btn-pause-dmgnum" class="btn-ghost">🔢 伤害飘字：全部</button>
+            <button id="btn-pause-shake" class="btn-ghost">📳 屏幕震动：微弱</button>
+            <button id="btn-pause-autoblood" class="btn-ghost">⚡ 满级自动血月赐福：关</button>
+            <button id="btn-pause-autochest" class="btn-ghost">♛ 满级宝箱自动吸收：关</button>
+            <button id="btn-restart" class="btn-secondary">重新开始本局</button>
+            <button id="btn-quit-menu" class="btn-ghost">返回角色选择</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Codex Modal (5 Elements Resonance + 7 Cross Reactions + 15 Evolutions across 6 Passives) -->
+      <div id="codex-modal" class="modal-overlay hidden">
+        <div class="modal-panel codex-panel">
+          <div class="altar-header">
+            <div>
+              <div class="modal-kicker">ARCANE CODEX · 5 元素 × 15 武器 × 9 被动</div>
+              <h2 class="modal-title">元素共鸣 · 异系反应 · 15 套超武图鉴</h2>
+            </div>
+            <button id="btn-close-codex" class="btn-primary btn-sm">关闭图鉴</button>
+          </div>
+          <div class="codex-section-title">✦ 5 大元素与同系叠加共鸣（装备 2 / 3 把同元素武器激活！）</div>
+          <div id="codex-elements" class="codex-elements-grid"></div>
+          <div class="codex-section-title">⚡ 7 大异元素反应 & 奥术催化（不同元素武器配合触发）</div>
+          <div id="codex-reactions" class="codex-reactions-grid"></div>
+          <div class="codex-section-title">★ 15 套超武合成公式（9 大被动，每个被动至多进阶 2 把主武器！）</div>
+          <div id="codex-recipes" class="codex-recipes-grid"></div>
+        </div>
+      </div>
+
+      <!-- Meta Progression Altar Modal -->
+      <div id="altar-modal" class="modal-overlay hidden">
+        <div class="modal-panel altar-panel">
+          <div class="altar-header">
+            <div>
+              <div class="modal-kicker">ALTAR OF POWER · 16 项长线永久成长</div>
+              <h2 class="modal-title">暗黑祭坛 · 永久强化</h2>
+            </div>
+            <div class="meta-pill">♛ 可用金币：<b id="altar-gold">0</b></div>
+          </div>
+          <div id="altar-grid" class="altar-grid"></div>
+          <div class="altar-footer">
+            <button id="btn-close-altar" class="btn-primary">返回主界面</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Summary Modal -->
+      <div id="summary-modal" class="modal-overlay hidden">
+        <div class="modal-panel summary-panel">
+          <div id="summary-kicker" class="modal-kicker">RUN COMPLETE</div>
+          <h2 id="summary-title" class="modal-title">胜利！</h2>
+          <div class="summary-body">
+            <div class="summary-hero-col">
+              <img id="summary-portrait" class="summary-portrait" src="" alt="Hero" />
+              <div id="summary-hero-name" class="summary-hero-name"></div>
+              <div id="summary-hero-role" class="summary-hero-role"></div>
+              <div id="summary-stage-info" class="summary-stage-info"></div>
+            </div>
+            <div class="summary-stats-col">
+              <div class="summary-kpi-grid">
+                <div class="kpi-box"><span>存活时间</span><b id="sum-time">00:00</b></div>
+                <div class="kpi-box"><span>最终等级</span><b id="sum-level">Lv.1</b></div>
+                <div class="kpi-box"><span>斩杀魔物</span><b id="sum-kills">0</b></div>
+                <div class="kpi-box kpi-gold"><span>获得金币</span><b id="sum-gold">+0</b></div>
+              </div>
+              <div class="summary-dps-section">
+                <div class="summary-dps-title">武器、元素共鸣与反应输出统计</div>
+                <div id="sum-damage-bars" class="summary-damage-bars"></div>
+              </div>
+            </div>
+          </div>
+          <div class="summary-actions">
+            <button id="btn-summary-menu" class="btn-secondary">返回选人与祭坛</button>
+            <button id="btn-summary-again" class="btn-primary">⚔ 再战一局</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

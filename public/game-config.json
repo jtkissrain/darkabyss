@@ -1,0 +1,64 @@
+{
+  "version": 3,
+  "economy": {
+    "goldGainMult": 0.02,
+    "xpGainMult": 1,
+    "altarCostMult": 1,
+    "starCostMult": 1
+  },
+  "difficultyPhases": {
+    "earlyEndSec": 180,
+    "midEndSec": 390,
+    "early": {
+      "hpMult": 1,
+      "damageMult": 1,
+      "speedMult": 1,
+      "spawnMult": 1,
+      "knockbackResist": 0.05
+    },
+    "mid": {
+      "hpMult": 3.5,
+      "damageMult": 1.45,
+      "speedMult": 1.18,
+      "spawnMult": 1.25,
+      "knockbackResist": 0.42
+    },
+    "late": {
+      "hpMult": 7,
+      "damageMult": 2,
+      "speedMult": 1.4,
+      "spawnMult": 1.55,
+      "knockbackResist": 0.78
+    },
+    "bossHpMult": 1.65,
+    "maxEnemiesCap": 230
+  },
+  "customAssets": {
+    "characters": {
+      "jiatao": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      },
+      "wangping": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      },
+      "huanghongjia": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      }
+    },
+    "enemies": {},
+    "stages": {
+      "blood_citadel": "",
+      "molten_abyss": "",
+      "titleBg": ""
+    }
+  }
+}
