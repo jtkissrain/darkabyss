@@ -35,9 +35,11 @@ export function getDefaultSave(): SaveData {
     sfxEnabled: true,
     shakeLevel: 'low',
     fxLevel: 'medium', // Clean anti-glare default!
+    qualityMode: 'high',
     damageNumbers: 'all',
     autoBloodBlessing: false,
     autoMaxChest: false,
+    autoLimitBreak: false,
   };
 }
 

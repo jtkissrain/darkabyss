@@ -5,6 +5,7 @@ import {
   ALL_CHARACTER_IDS,
   ALL_DIFFICULTY_IDS,
   ALL_ELEMENT_IDS,
+  ALL_FUSION_IDS,
   ALL_PASSIVE_IDS,
   ALL_STAGE_IDS,
   ALL_WEAPON_IDS,
@@ -13,6 +14,7 @@ import {
   DIFFICULTIES,
   ELEMENT_REACTIONS_INFO,
   ELEMENTS,
+  FUSIONS,
   META_UPGRADES,
   PASSIVES,
   STAGES,
@@ -24,8 +26,10 @@ import {
   CharacterId,
   DamageNumberMode,
   DifficultyId,
+  FusionId,
   FxLevel,
   GameHUDState,
+  QualityMode,
   SaveData,
   ShakeLevel,
   StageId,
@@ -50,6 +54,10 @@ function fxLabel(lv: FxLevel): string {
 
 function dmgNumLabel(mode: DamageNumberMode): string {
   return mode === 'off' ? '关' : mode === 'crits' ? '仅暴击' : '全';
+}
+
+function qualityLabel(mode: QualityMode): string {
+  return mode === 'smooth' ? '流畅' : '高清';
 }
 
 // Conditional optional discovery of local-only Workshop Editor!
@@ -126,6 +134,8 @@ class GameApp {
           getSave: () => SaveData;
           onSaveChanged: (s: SaveData) => void;
           onConfigApplied: () => void;
+          onPreviewAudio?: (url: string) => void;
+          onStopPreviewAudio?: () => void;
         }) => { open: () => void };
       };
       this.workshopInstance = new mod.AbyssWorkshopEditor({
@@ -140,8 +150,16 @@ class GameApp {
         onConfigApplied: () => {
           this.applyCustomMenuAssets();
           this.engine.refreshCustomAssets();
+          this.sound.refreshAudioConfig();
           this.renderCharacterCards();
           this.renderAltar();
+        },
+        onPreviewAudio: (url) => {
+          this.sound.unlock();
+          this.sound.previewAudioUrl(url);
+        },
+        onStopPreviewAudio: () => {
+          this.sound.stopBGM();
         },
       });
       const btn = document.getElementById('btn-open-workshop')!;
@@ -257,6 +275,21 @@ class GameApp {
       this.updateSettingLabels();
     };
 
+    const cycleQuality = () => {
+      this.sound.playClick();
+      this.save.qualityMode = this.engine.cycleQualityMode();
+      writeSave(this.save);
+      this.updateSettingLabels();
+    };
+
+    const toggleAutoLimitBreak = () => {
+      this.sound.playClick();
+      this.save.autoLimitBreak = !this.save.autoLimitBreak;
+      writeSave(this.save);
+      this.engine.updateSaveData(this.save);
+      this.updateSettingLabels();
+    };
+
     const toggleAutoBlood = () => {
       this.sound.playClick();
       this.save.autoBloodBlessing = !this.save.autoBloodBlessing;
@@ -293,14 +326,42 @@ class GameApp {
       (e.currentTarget as HTMLButtonElement).blur();
     });
 
+    document.getElementById('menu-quality-btn')!.addEventListener('click', cycleQuality);
+    document.getElementById('btn-pause-quality')!.addEventListener('click', cycleQuality);
+    document.getElementById('btn-quality-toggle')!.addEventListener('click', (e) => {
+      cycleQuality();
+      (e.currentTarget as HTMLButtonElement).blur();
+    });
+
     document.getElementById('btn-pause-dmgnum')!.addEventListener('click', cycleDmgNum);
     document.getElementById('btn-dmgnum-toggle')!.addEventListener('click', (e) => {
       cycleDmgNum();
       (e.currentTarget as HTMLButtonElement).blur();
     });
 
+    document.getElementById('btn-pause-autolb')!.addEventListener('click', toggleAutoLimitBreak);
     document.getElementById('btn-pause-autoblood')!.addEventListener('click', toggleAutoBlood);
     document.getElementById('btn-pause-autochest')!.addEventListener('click', toggleAutoChest);
+
+    document.getElementById('btn-auto-limitbreak')!.addEventListener('click', () => {
+      this.save.autoLimitBreak = true;
+      writeSave(this.save);
+      this.engine.updateSaveData(this.save);
+      this.updateSettingLabels();
+      this.handleUpgradeCardClick(0);
+    });
+
+    // Play custom title BGM (if configured) on first pointer interaction on the title screen
+    this.menuScreen.addEventListener(
+      'pointerdown',
+      () => {
+        if (!this.engine.isRunning()) {
+          this.sound.unlock();
+          this.sound.playBGMTrack('title');
+        }
+      },
+      { once: true }
+    );
 
     document.getElementById('btn-auto-blood')!.addEventListener('click', () => {
       this.save.autoBloodBlessing = true;
@@ -419,10 +480,16 @@ class GameApp {
     document.getElementById('btn-fx-toggle')!.textContent = `特效：${fx}`;
     document.getElementById('btn-pause-fx')!.textContent = `✨ 特效亮度：${fx}`;
 
+    const q = qualityLabel(this.save.qualityMode || 'high');
+    document.getElementById('menu-quality-btn')!.textContent = `🖥 画质：${q}`;
+    document.getElementById('btn-quality-toggle')!.textContent = `画质：${q}`;
+    document.getElementById('btn-pause-quality')!.textContent = `🖥 渲染画质：${q}`;
+
     const dn = dmgNumLabel(this.save.damageNumbers || 'all');
     document.getElementById('btn-dmgnum-toggle')!.textContent = `飘字：${dn}`;
     document.getElementById('btn-pause-dmgnum')!.textContent = `🔢 伤害飘字：${dn}`;
 
+    document.getElementById('btn-pause-autolb')!.textContent = `🔥 满级自动极限精炼：${this.save.autoLimitBreak ? '开' : '关'}`;
     document.getElementById('btn-pause-autoblood')!.textContent = `⚡ 满级自动血月赐福：${this.save.autoBloodBlessing ? '开' : '关'}`;
     document.getElementById('btn-pause-autochest')!.textContent = `♛ 满级宝箱自动吸收：${this.save.autoMaxChest ? '开' : '关'}`;
   }
@@ -587,6 +654,23 @@ class GameApp {
       </div>`
     ).join('');
 
+    const fusWrap = document.getElementById('codex-fusions')!;
+    fusWrap.innerHTML = ALL_FUSION_IDS.map((fid) => {
+      const f = FUSIONS[fid];
+      const w1 = WEAPONS[f.ingredients[0]];
+      const w2 = WEAPONS[f.ingredients[1]];
+      return `
+        <div class="codex-recipe-row" style="border-color:${f.color}66">
+          <div class="codex-recipe-left">
+            <span style="color:${w1.color};font-weight:700">★ ${w1.evolvedName}</span>
+            <span>+</span>
+            <span style="color:${w2.color};font-weight:700">★ ${w2.evolvedName}</span>
+          </div>
+          <div class="codex-recipe-result" style="color:${f.color}">➔ ${f.icon} ${f.name}</div>
+        </div>
+      `;
+    }).join('');
+
     const recWrap = document.getElementById('codex-recipes')!;
     recWrap.innerHTML = ALL_PASSIVE_IDS.flatMap((pid) => {
       const p = PASSIVES[pid];
@@ -605,6 +689,22 @@ class GameApp {
         `;
       });
     }).join('');
+
+    const extraWrap = document.getElementById('codex-extra-passives')!;
+    extraWrap.innerHTML = ALL_PASSIVE_IDS.filter(
+      (pid) => PASSIVES[pid].category === 'defense' || PASSIVES[pid].category === 'mechanic'
+    )
+      .map((pid) => {
+        const p = PASSIVES[pid];
+        return `
+          <div class="codex-reaction-card" style="--rx-color:${p.color}">
+            <div class="codex-rx-name">${p.icon} ${p.name}</div>
+            <div class="codex-rx-combo">${p.perLevelDesc}</div>
+            <div class="codex-rx-desc">${p.shortDesc}</div>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   private renderAltar(): void {
@@ -743,18 +843,20 @@ class GameApp {
       eWrap.innerHTML = affPill + resPills;
     }
 
-    const wKey = hud.weapons.map((w) => `${w.id}:${w.level}`).join(',');
+    const wKey = hud.weapons.map((w) => `${w.id}:${w.level}:${w.limitBreak || 0}`).join(',');
     if (wKey !== this.lastWeaponsKey) {
       this.lastWeaponsKey = wKey;
       const wWrap = document.getElementById('hud-weapons')!;
       wWrap.innerHTML = hud.weapons
-        .map(
-          (w) => `
-          <div class="hud-slot ${w.evolved ? 'evolved' : ''}" style="--slot-color:${w.color}" title="${w.name} [${ELEMENTS[w.element].name}]">
+        .map((w) => {
+          const badge = w.limitBreak && w.limitBreak > 0 ? `+${w.limitBreak}` : w.isFusion ? 'Ⅲ' : w.evolved ? '★' : `${w.level}`;
+          const cls = w.isFusion ? 'evolved fusion' : w.evolved ? 'evolved' : '';
+          return `
+          <div class="hud-slot ${cls}" style="--slot-color:${w.color}" title="${w.name} [${ELEMENTS[w.element].name}]${w.limitBreak ? ` 精炼+${w.limitBreak}` : ''}">
             ${w.icon}
-            <span class="hud-slot-lv">${w.evolved ? '★' : w.level}</span>
-          </div>`
-        )
+            <span class="hud-slot-lv">${badge}</span>
+          </div>`;
+        })
         .join('');
     }
 
@@ -819,7 +921,10 @@ class GameApp {
     allMaxed: boolean
   ): void {
     this.banishMode = false;
-    document.getElementById('levelup-title')!.textContent = allMaxed
+    const isLbModal = allMaxed && choices[0]?.kind === 'limit_break';
+    document.getElementById('levelup-title')!.textContent = isLbModal
+      ? `晋升 Lv.${level}！（超武极限精炼）`
+      : allMaxed
       ? `晋升 Lv.${level}！（全部技能已满级）`
       : `晋升 Lv.${level}！选择你的暗渊赐福`;
     this.renderLevelUpCards(choices, rerolls, banishes, allMaxed);
@@ -839,7 +944,7 @@ class GameApp {
 
     choices.forEach((c, idx) => {
       const card = document.createElement('div');
-      card.className = `upgrade-card ${c.isEvolution ? 'evolution' : ''}`;
+      card.className = `upgrade-card ${c.isFusion ? 'fusion evolution' : c.isEvolution ? 'evolution' : c.isLimitBreak ? 'limit-break' : ''}`;
       card.style.setProperty('--u-color', c.color);
       card.innerHTML = `
         <div class="upgrade-key-badge">${idx + 1}</div>
@@ -853,11 +958,14 @@ class GameApp {
       container.appendChild(card);
     });
 
+    const isLb = allMaxed && choices[0]?.kind === 'limit_break';
+    const isHealOnly = allMaxed && !isLb;
     document.getElementById('reroll-count')!.textContent = `${rerolls}`;
     document.getElementById('banish-count')!.textContent = `${banishes}`;
     (document.getElementById('btn-reroll') as HTMLButtonElement).disabled = rerolls <= 0 || allMaxed;
     (document.getElementById('btn-banish') as HTMLButtonElement).disabled = banishes <= 0 || allMaxed;
-    document.getElementById('btn-auto-blood')!.classList.toggle('hidden', !allMaxed);
+    document.getElementById('btn-auto-limitbreak')!.classList.toggle('hidden', !isLb);
+    document.getElementById('btn-auto-blood')!.classList.toggle('hidden', !isHealOnly);
     this.updateBanishUI();
   }
 
@@ -871,7 +979,8 @@ class GameApp {
     const cards = document.querySelectorAll('#upgrade-cards .upgrade-card');
     cards.forEach((el, idx) => {
       const c = this.activeChoices[idx];
-      const canBanish = this.banishMode && c && !c.isEvolution && c.kind !== 'heal_gold';
+      const canBanish =
+        this.banishMode && c && !c.isEvolution && !c.isFusion && !c.isLimitBreak && c.kind !== 'heal_gold';
       el.classList.toggle('banish-target', canBanish);
     });
   }
@@ -975,6 +1084,7 @@ class GameApp {
       res_poison_boom: '☠ 同系共鸣 · 剧毒传染',
       res_fire_boom: '🔥 同系共鸣 · 烈焰自爆',
       lava_geyser: '🌋 熔岩地裂喷发',
+      thorn_mail: '🌵 荆棘魔甲反震',
       bomb: '☄ 暗焰清屏爆破',
     };
     const barsEl = document.getElementById('sum-damage-bars')!;
@@ -983,7 +1093,8 @@ class GameApp {
         .slice(0, 8)
         .map(([key, dmg]) => {
           const w = WEAPONS[key as WeaponId];
-          const name = w ? `${w.icon} ${w.name}` : labelMap[key] || key;
+          const f = FUSIONS[key as FusionId];
+          const name = f ? `${f.icon} ${f.name}` : w ? `${w.icon} ${w.name}` : labelMap[key] || key;
           const pct = Math.round((dmg / maxDmg) * 100);
           return `
             <div class="dps-row">

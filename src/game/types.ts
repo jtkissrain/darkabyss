@@ -8,9 +8,27 @@ export type ShakeLevel = 'off' | 'low' | 'normal';
 
 export type FxLevel = 'high' | 'medium' | 'minimal';
 
+export type QualityMode = 'high' | 'smooth';
+
 export type DamageNumberMode = 'all' | 'crits' | 'off';
 
 export type ElementType = 'arcane' | 'poison' | 'fire' | 'ice' | 'lightning';
+
+export type ReactionId =
+  | 'melt'
+  | 'superconduct'
+  | 'overload'
+  | 'toxic_combustion'
+  | 'frostbite'
+  | 'venom_conduct'
+  | 'arcane_echo';
+
+export type FusionId =
+  | 'fusion_cataclysm'
+  | 'fusion_plague_storm'
+  | 'fusion_starbreaker'
+  | 'fusion_frostvenom'
+  | 'fusion_omnimatrix';
 
 export type WeaponId =
   | 'astral_bolt'
@@ -38,7 +56,13 @@ export type PassiveId =
   | 'astral_prism'
   | 'frost_core'
   | 'venom_grimoire'
-  | 'gale_emblem';
+  | 'gale_emblem'
+  | 'void_barrier'
+  | 'blood_fangs'
+  | 'thorn_mail'
+  | 'mithril_plate'
+  | 'soul_siphon'
+  | 'resonance_stone';
 
 export type EnemyType =
   | 'hound'
@@ -159,13 +183,25 @@ export interface PassiveDef {
   name: string;
   icon: string;
   color: string;
+  category?: 'evolution' | 'defense' | 'mechanic';
   shortDesc: string;
   perLevelDesc: string;
   maxLevel: number;
 }
 
+export interface FusionDef {
+  id: FusionId;
+  name: string;
+  icon: string;
+  color: string;
+  glowColor: string;
+  ingredients: [WeaponId, WeaponId];
+  elements: [ElementType, ElementType];
+  shortDesc: string;
+}
+
 export interface UpgradeChoice {
-  kind: 'weapon' | 'passive' | 'evolve' | 'heal_gold';
+  kind: 'weapon' | 'passive' | 'evolve' | 'fusion' | 'limit_break' | 'heal_gold';
   id: string;
   title: string;
   subtitle: string;
@@ -176,6 +212,8 @@ export interface UpgradeChoice {
   element?: ElementType;
   isNew?: boolean;
   isEvolution?: boolean;
+  isFusion?: boolean;
+  isLimitBreak?: boolean;
 }
 
 export interface MetaUpgradeIdMap {
@@ -208,9 +246,11 @@ export interface SaveData {
   sfxEnabled: boolean;
   shakeLevel: ShakeLevel;
   fxLevel: FxLevel;
+  qualityMode: QualityMode;
   damageNumbers: DamageNumberMode;
   autoBloodBlessing: boolean;
   autoMaxChest: boolean;
+  autoLimitBreak: boolean;
 }
 
 export interface PlayerState {
@@ -250,6 +290,9 @@ export interface PlayerState {
   bannedIds: Set<string>;
   weapons: Record<WeaponId, number>;
   weaponCooldowns: Record<WeaponId, number>;
+  fusions: Record<FusionId, number>;
+  fusionCooldowns: Record<FusionId, number>;
+  limitBreaks: Record<string, number>;
   passives: Record<PassiveId, number>;
   damageByWeapon: Record<string, number>;
 }
@@ -279,6 +322,7 @@ export interface Enemy {
   poisonTimer: number;
   poisonDps: number;
   vulnerableTimer: number;
+  sanctumVulnTimer: number;
   reactionCooldown: number;
   knockVx: number;
   knockVy: number;
@@ -292,7 +336,7 @@ export interface Enemy {
 
 export interface Projectile {
   id: number;
-  weaponId: WeaponId | 'enemy_orb' | 'ult_arrow' | 'ult_meteor' | 'counter_arrow';
+  weaponId: WeaponId | FusionId | 'enemy_orb' | 'ult_arrow' | 'ult_meteor' | 'counter_arrow';
   x: number;
   y: number;
   vx: number;
@@ -446,9 +490,11 @@ export interface GameHUDState {
   affinityColor: string;
   elementCounts: Record<ElementType, number>;
   weapons: Array<{
-    id: WeaponId;
+    id: string;
     level: number;
     evolved: boolean;
+    isFusion?: boolean;
+    limitBreak?: number;
     icon: string;
     name: string;
     color: string;
@@ -461,9 +507,11 @@ export interface GameHUDState {
   autoAim: boolean;
   shakeLevel: ShakeLevel;
   fxLevel: FxLevel;
+  qualityMode: QualityMode;
   damageNumbers: DamageNumberMode;
   autoBloodBlessing: boolean;
   autoMaxChest: boolean;
+  autoLimitBreak: boolean;
   rerollsLeft: number;
   banishesLeft: number;
 }

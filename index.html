@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>暗渊幸存者 v3.0 · Abyss Survivors</title>
+    <title>暗渊幸存者 v4.0 · Abyss Survivors</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -78,6 +78,7 @@
 
           <!-- Right: Quick Anti-Glare & Gameplay Controls -->
           <div class="hud-controls">
+            <button id="btn-quality-toggle" class="hud-icon-btn" title="切换清晰度/流畅性能模式（流畅锁定1x渲染，后期极度顺滑）">画质：高清</button>
             <button id="btn-fx-toggle" class="hud-icon-btn" title="切换特效亮度档位防止后期光污染">特效：中</button>
             <button id="btn-dmgnum-toggle" class="hud-icon-btn" title="切换伤害飘字显示">飘字：全</button>
             <button id="btn-shake-toggle" class="hud-icon-btn" title="切换屏幕震动强度">震屏：微弱</button>
@@ -120,19 +121,20 @@
 
         <div class="menu-container">
           <header class="menu-header">
-            <div class="menu-eyebrow">DARK ARCANE ROGUELITE SURVIVORS · V3.0</div>
+            <div class="menu-eyebrow">DARK ARCANE ROGUELITE SURVIVORS · V4.0</div>
             <h1 class="menu-title">暗渊幸存者</h1>
-            <p class="menu-subtitle">5 元素 × 15 武器共鸣反应 · 角色元素亲和 · 前中后三段高压死斗</p>
+            <p class="menu-subtitle">5 元素 × 15 武器 × 15 被动 × 5 组三阶神武融合 · 满级极限精炼</p>
 
             <div class="menu-top-bar">
               <div class="meta-pill">♛ 深渊金币：<b id="menu-gold">0</b></div>
               <div class="meta-pill">☠ 累计斩魔：<b id="menu-total-kills">0</b></div>
               <div class="meta-pill">⌛ 最佳纪录：<b id="menu-best-time">00:00</b></div>
+              <button id="menu-quality-btn" class="meta-pill meta-pill-btn">🖥 画质：高清</button>
               <button id="menu-fx-btn" class="meta-pill meta-pill-btn">✨ 特效：中</button>
               <button id="menu-shake-btn" class="meta-pill meta-pill-btn">📳 震屏：微弱</button>
               <button id="menu-audio-btn" class="meta-pill meta-pill-btn">🔊 音效：开</button>
               <!-- Only revealed in local dev when src/editor/workshop.ts exists (excluded from GitHub!) -->
-              <button id="btn-open-workshop" class="meta-pill meta-pill-btn workshop-entry-btn hidden">🛠 暗渊工坊（贴图/数值编辑器）</button>
+              <button id="btn-open-workshop" class="meta-pill meta-pill-btn workshop-entry-btn hidden">🛠 暗渊工坊（全能编辑器）</button>
             </div>
           </header>
 
@@ -174,6 +176,7 @@
           <div class="levelup-tools">
             <button id="btn-reroll" class="btn-secondary btn-sm">🎲 刷新赐福 (<span id="reroll-count">0</span>)</button>
             <button id="btn-banish" class="btn-ghost btn-sm">🚫 封印模式 (<span id="banish-count">0</span>)</button>
+            <button id="btn-auto-limitbreak" class="btn-primary btn-sm hidden">🔥 启用自动极限精炼（以后满级自动随机强化不再弹窗）</button>
             <button id="btn-auto-blood" class="btn-primary btn-sm hidden">⚡ 启用自动血月赐福（以后满级不再弹窗）</button>
           </div>
         </div>
@@ -203,9 +206,11 @@
           <div class="modal-btn-stack">
             <button id="btn-resume" class="btn-primary">继续战斗</button>
             <button id="btn-pause-codex" class="btn-secondary">📖 查看 5 元素与 15 超武图鉴</button>
+            <button id="btn-pause-quality" class="btn-ghost">🖥 渲染画质：高清</button>
             <button id="btn-pause-fx" class="btn-ghost">✨ 特效亮度：中</button>
             <button id="btn-pause-dmgnum" class="btn-ghost">🔢 伤害飘字：全部</button>
             <button id="btn-pause-shake" class="btn-ghost">📳 屏幕震动：微弱</button>
+            <button id="btn-pause-autolb" class="btn-ghost">🔥 满级自动极限精炼：关</button>
             <button id="btn-pause-autoblood" class="btn-ghost">⚡ 满级自动血月赐福：关</button>
             <button id="btn-pause-autochest" class="btn-ghost">♛ 满级宝箱自动吸收：关</button>
             <button id="btn-restart" class="btn-secondary">重新开始本局</button>
@@ -219,8 +224,8 @@
         <div class="modal-panel codex-panel">
           <div class="altar-header">
             <div>
-              <div class="modal-kicker">ARCANE CODEX · 5 元素 × 15 武器 × 9 被动</div>
-              <h2 class="modal-title">元素共鸣 · 异系反应 · 15 套超武图鉴</h2>
+              <div class="modal-kicker">ARCANE CODEX · 5 元素 × 15 武器 × 15 被动 × 5 三阶融合</div>
+              <h2 class="modal-title">元素共鸣 · 异系反应 · 15 超武 & 5 三阶神武图鉴</h2>
             </div>
             <button id="btn-close-codex" class="btn-primary btn-sm">关闭图鉴</button>
           </div>
@@ -228,8 +233,12 @@
           <div id="codex-elements" class="codex-elements-grid"></div>
           <div class="codex-section-title">⚡ 7 大异元素反应 & 奥术催化（不同元素武器配合触发）</div>
           <div id="codex-reactions" class="codex-reactions-grid"></div>
-          <div class="codex-section-title">★ 15 套超武合成公式（9 大被动，每个被动至多进阶 2 把主武器！）</div>
+          <div class="codex-section-title">🔥 5 组精选三阶神武融合（两把对应二阶超武合体并腾出 1 个新武器槽！）</div>
+          <div id="codex-fusions" class="codex-recipes-grid"></div>
+          <div class="codex-section-title">★ 15 套二阶超武合成公式（9 大进阶被动，每被动至多进阶 2 把主武器）</div>
           <div id="codex-recipes" class="codex-recipes-grid"></div>
+          <div class="codex-section-title">🛡 6 大防御 & 机制秘宝被动（独立构筑，局内被动槽上限 6 格）</div>
+          <div id="codex-extra-passives" class="codex-reactions-grid"></div>
         </div>
       </div>
 

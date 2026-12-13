@@ -1,18 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { defineConfig, PluginOption } from 'vite';
 
 export default defineConfig(async ({ command }) => {
   const plugins: PluginOption[] = [];
 
   // Conditionally load the local-only Workshop persistence plugin when src/editor/ exists.
-  // Dynamic path avoids static bundler resolution so cloning from GitHub without src/editor/ works cleanly!
+  // Uses pathToFileURL on a plain .mjs module so cloning from GitHub without src/editor/ never fails!
   if (command === 'serve') {
-    const editorDir = 'editor';
-    const editorPluginPath = path.resolve(__dirname, 'src', editorDir, 'vite-editor-plugin.ts');
+    const editorPluginPath = path.resolve(__dirname, 'src', 'editor', 'vite-editor-plugin.mjs');
     if (fs.existsSync(editorPluginPath)) {
-      const dynamicImportPath = `./src/${editorDir}/vite-editor-plugin`;
-      const mod = await import(/* @vite-ignore */ dynamicImportPath);
+      const mod = await import(/* @vite-ignore */ pathToFileURL(editorPluginPath).href);
       if (typeof mod.abyssWorkshopPlugin === 'function') {
         plugins.push(mod.abyssWorkshopPlugin());
       }

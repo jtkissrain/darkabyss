@@ -60,6 +60,7 @@ export class GameRenderer {
   private zoneSprites = new Map<string, HTMLCanvasElement>();
   private pickupSprites = new Map<string, HTMLCanvasElement>();
   private defaultEnemySprites = new Map<string, HTMLCanvasElement>();
+  private projectileSprites = new Map<string, HTMLCanvasElement>();
   private vignetteCache: { width: number; height: number; stageId: StageId; canvas: HTMLCanvasElement } | null = null;
   private readonly ENEMY_CACHE_SIZE = 96;
   private readonly ENEMY_CACHE_BASE_R = 26;
@@ -393,6 +394,91 @@ export class GameRenderer {
         this.defaultEnemySprites.set(`${type}_${st}`, off);
       }
     }
+
+    // 4. Pre-render player projectiles onto 48x48 offscreen canvases (zero per-frame path tessellation!)
+    const makeProj = (key: string, drawFn: (octx: CanvasRenderingContext2D) => void) => {
+      const off = document.createElement('canvas');
+      off.width = 48;
+      off.height = 48;
+      const octx = off.getContext('2d');
+      if (!octx) return;
+      octx.translate(24, 24);
+      drawFn(octx);
+      this.projectileSprites.set(key, off);
+    };
+
+    const drawArrowSprite = (octx: CanvasRenderingContext2D, color: string, lw: number) => {
+      octx.strokeStyle = '#ecfdf5';
+      octx.lineWidth = lw;
+      octx.beginPath();
+      octx.moveTo(-14, 0);
+      octx.lineTo(12, 0);
+      octx.stroke();
+      octx.fillStyle = color;
+      octx.beginPath();
+      octx.moveTo(18, 0);
+      octx.lineTo(7, -5);
+      octx.lineTo(10, 0);
+      octx.lineTo(7, 5);
+      octx.closePath();
+      octx.fill();
+    };
+    makeProj('arrow', (o) => drawArrowSprite(o, '#34d399', 2.2));
+    makeProj('arrow_evo', (o) => drawArrowSprite(o, '#bef264', 2.8));
+
+    const drawFrostSprite = (octx: CanvasRenderingContext2D, fill: string) => {
+      octx.fillStyle = fill;
+      octx.strokeStyle = '#0369a1';
+      octx.lineWidth = 1.8;
+      octx.beginPath();
+      octx.moveTo(20, 0);
+      octx.lineTo(4, -5.5);
+      octx.lineTo(-16, -2);
+      octx.lineTo(-20, 0);
+      octx.lineTo(-16, 2);
+      octx.lineTo(4, 5.5);
+      octx.closePath();
+      octx.fill();
+      octx.stroke();
+    };
+    makeProj('frost_lance', (o) => drawFrostSprite(o, '#7dd3fc'));
+    makeProj('frost_lance_evo', (o) => drawFrostSprite(o, '#e0f2fe'));
+
+    const drawStarSprite = (octx: CanvasRenderingContext2D, fill: string, s: number) => {
+      octx.fillStyle = fill;
+      octx.strokeStyle = '#e0f2fe';
+      octx.lineWidth = 1.6;
+      octx.beginPath();
+      octx.moveTo(0, -s);
+      octx.lineTo(s * 0.34, -s * 0.34);
+      octx.lineTo(s, 0);
+      octx.lineTo(s * 0.34, s * 0.34);
+      octx.lineTo(0, s);
+      octx.lineTo(-s * 0.34, s * 0.34);
+      octx.lineTo(-s, 0);
+      octx.lineTo(-s * 0.34, -s * 0.34);
+      octx.closePath();
+      octx.fill();
+      octx.stroke();
+    };
+    makeProj('astral_bolt', (o) => drawStarSprite(o, '#38bdf8', 12));
+    makeProj('astral_bolt_evo', (o) => drawStarSprite(o, '#c084fc', 15));
+
+    makeProj('blizzard_orb', (o) => {
+      o.fillStyle = '#38bdf8';
+      o.strokeStyle = '#e0f2fe';
+      o.lineWidth = 2.2;
+      o.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI * 2) / 6;
+        const rad = k % 2 === 0 ? 15 : 10;
+        if (k === 0) o.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else o.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      o.closePath();
+      o.fill();
+      o.stroke();
+    });
   }
 
   public setStage(_stageId: StageId): void {
@@ -1296,6 +1382,7 @@ export class GameRenderer {
   ): void {
     const halfW = width * 0.56 + 60;
     const halfH = height * 0.56 + 60;
+    const drawTrails = fxLevel !== 'minimal' && projectiles.length <= 85;
     for (let idx = 0; idx < projectiles.length; idx++) {
       const p = projectiles[idx];
       if (p.fromEnemy) continue;
@@ -1319,7 +1406,7 @@ export class GameRenderer {
         continue;
       }
 
-      if (fxLevel !== 'minimal' && p.trail.length > 1) {
+      if (drawTrails && p.trail.length > 1) {
         ctx.strokeStyle = p.glowColor;
         ctx.lineWidth = Math.max(1.8, p.radius * 0.55);
         ctx.lineCap = 'round';
@@ -1335,53 +1422,21 @@ export class GameRenderer {
 
       if (p.weaponId === 'frost_lance') {
         ctx.rotate(p.angle);
-        ctx.fillStyle = p.evolved ? '#e0f2fe' : '#7dd3fc';
-        ctx.strokeStyle = '#0369a1';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(20, 0);
-        ctx.lineTo(4, -5.5);
-        ctx.lineTo(-16, -2);
-        ctx.lineTo(-20, 0);
-        ctx.lineTo(-16, 2);
-        ctx.lineTo(4, 5.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        const sp = this.projectileSprites.get(p.evolved ? 'frost_lance_evo' : 'frost_lance');
+        if (sp) ctx.drawImage(sp, -24, -24);
       } else if (p.weaponId === 'blizzard_orb') {
         ctx.rotate(time * 9 + p.id);
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = (k * Math.PI * 2) / 6;
-          const rad = k % 2 === 0 ? p.radius * 1.15 : p.radius * 0.78;
-          const px = Math.cos(a) * rad;
-          const py = Math.sin(a) * rad;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (p.weaponId === 'arrow_volley' || p.weaponId === 'ult_arrow' || p.weaponId === 'counter_arrow') {
+        const sp = this.projectileSprites.get('blizzard_orb');
+        if (sp) ctx.drawImage(sp, -24, -24);
+      } else if (
+        p.weaponId === 'arrow_volley' ||
+        p.weaponId === 'ult_arrow' ||
+        p.weaponId === 'counter_arrow' ||
+        p.weaponId === 'fusion_frostvenom'
+      ) {
         ctx.rotate(p.angle);
-        ctx.strokeStyle = '#ecfdf5';
-        ctx.lineWidth = p.evolved ? 2.8 : 2.2;
-        ctx.beginPath();
-        ctx.moveTo(-14, 0);
-        ctx.lineTo(12, 0);
-        ctx.stroke();
-
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.moveTo(18, 0);
-        ctx.lineTo(7, -5);
-        ctx.lineTo(10, 0);
-        ctx.lineTo(7, 5);
-        ctx.closePath();
-        ctx.fill();
+        const sp = this.projectileSprites.get(p.evolved ? 'arrow_evo' : 'arrow');
+        if (sp) ctx.drawImage(sp, -24, -24);
       } else if (p.weaponId === 'reaper_scythe') {
         ctx.rotate(time * 16 + p.id);
         ctx.fillStyle = p.color;
@@ -1394,24 +1449,9 @@ export class GameRenderer {
         ctx.fill();
         ctx.stroke();
       } else {
-        // Astral Bolt (clean star flare, no blinding additive washout)
-        ctx.fillStyle = p.color;
-        ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 1.6;
         ctx.rotate(time * 6);
-        const s = p.radius * 1.3;
-        ctx.beginPath();
-        ctx.moveTo(0, -s);
-        ctx.lineTo(s * 0.34, -s * 0.34);
-        ctx.lineTo(s, 0);
-        ctx.lineTo(s * 0.34, s * 0.34);
-        ctx.lineTo(0, s);
-        ctx.lineTo(-s * 0.34, s * 0.34);
-        ctx.lineTo(-s, 0);
-        ctx.lineTo(-s * 0.34, -s * 0.34);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        const sp = this.projectileSprites.get(p.evolved ? 'astral_bolt_evo' : 'astral_bolt');
+        if (sp) ctx.drawImage(sp, -24, -24);
       }
 
       ctx.restore();

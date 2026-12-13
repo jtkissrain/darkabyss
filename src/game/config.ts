@@ -1,4 +1,5 @@
-import { CharacterId, EnemyType } from './types';
+import { ENEMY_BASE_STATS } from './data';
+import { CharacterId, EnemyType, ReactionId, StageId, WeaponId } from './types';
 
 export interface PhaseMultiplierConfig {
   hpMult: number;
@@ -13,6 +14,33 @@ export interface CharacterCustomAsset {
   sprite: string;
   spriteMode: 'medallion' | 'sprite';
   spriteScale: number;
+}
+
+export interface MonsterOverrideConfig {
+  hp: number;
+  damage: number;
+  speed: number;
+}
+
+export interface StageEnemyPoolConfig {
+  enemies: EnemyType[];
+  allowRushEvent: boolean;
+}
+
+export interface ReactionOverrideConfig {
+  damageMult: number;
+  cooldownSec: number;
+}
+
+export interface AudioCustomConfig {
+  bgmVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  tracks: {
+    title: string;
+    blood_citadel: string;
+    molten_abyss: string;
+    boss: string;
+  };
 }
 
 export interface GameCustomConfig {
@@ -32,6 +60,15 @@ export interface GameCustomConfig {
     bossHpMult: number;
     maxEnemiesCap: number;
   };
+  monsters: Record<EnemyType, MonsterOverrideConfig>;
+  stageEnemyPools: Record<StageId, StageEnemyPoolConfig>;
+  combat: {
+    globalWeaponDamageMult: number;
+    globalReactionDamageMult: number;
+    weaponDamageMults: Partial<Record<WeaponId, number>>;
+    reactionConfigs: Record<ReactionId, ReactionOverrideConfig>;
+  };
+  audio: AudioCustomConfig;
   customAssets: {
     characters: Record<CharacterId, CharacterCustomAsset>;
     enemies: Partial<Record<EnemyType, string>>;
@@ -43,14 +80,23 @@ export interface GameCustomConfig {
   };
 }
 
-const LOCAL_OVERRIDE_KEY = 'abyss_custom_config_v3';
+const LOCAL_OVERRIDE_KEY = 'abyss_custom_config_v4';
+
+function buildDefaultMonsters(): Record<EnemyType, MonsterOverrideConfig> {
+  const out = {} as Record<EnemyType, MonsterOverrideConfig>;
+  (Object.keys(ENEMY_BASE_STATS) as EnemyType[]).forEach((k) => {
+    const base = ENEMY_BASE_STATS[k];
+    out[k] = { hp: base.hp, damage: base.damage, speed: base.speed };
+  });
+  return out;
+}
 
 export function getDefaultGameConfig(): GameCustomConfig {
   return {
-    version: 3,
+    version: 4,
     economy: {
-      goldGainMult: 0.02, // ~50x gold reduction per player request!
-      xpGainMult: 1.0,
+      goldGainMult: 0.02, // ~50x gold reduction per player request
+      xpGainMult: 1.15, // Compensate fewer, tankier enemies for smooth pacing
       altarCostMult: 1.0,
       starCostMult: 1.0,
     },
@@ -61,25 +107,61 @@ export function getDefaultGameConfig(): GameCustomConfig {
         hpMult: 1.0,
         damageMult: 1.0,
         speedMult: 1.0,
-        spawnMult: 1.0,
+        spawnMult: 0.95,
         knockbackResist: 0.05,
       },
       mid: {
-        hpMult: 2.35,
+        hpMult: 2.8,
         damageMult: 1.45,
-        speedMult: 1.18,
-        spawnMult: 1.25,
+        speedMult: 1.15,
+        spawnMult: 1.1,
         knockbackResist: 0.42,
       },
       late: {
-        hpMult: 6.2,
+        hpMult: 7.4, // Tankier "fewer but fiercer" monsters for silky 60 FPS & richer reactions!
         damageMult: 2.25,
-        speedMult: 1.4,
-        spawnMult: 1.55,
+        speedMult: 1.35,
+        spawnMult: 1.2,
         knockbackResist: 0.78,
       },
-      bossHpMult: 1.65,
-      maxEnemiesCap: 230,
+      bossHpMult: 1.75,
+      maxEnemiesCap: 110,
+    },
+    monsters: buildDefaultMonsters(),
+    stageEnemyPools: {
+      blood_citadel: {
+        // Stage 1 excludes fast-dashing assassin & rush swarm event by default (customizable in Workshop!)
+        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder'],
+        allowRushEvent: false,
+      },
+      molten_abyss: {
+        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder', 'assassin'],
+        allowRushEvent: true,
+      },
+    },
+    combat: {
+      globalWeaponDamageMult: 0.78, // Build-first: tone down raw weapon DPS so reactions & resonances shine!
+      globalReactionDamageMult: 1.45, // Boost cross-element reaction impact!
+      weaponDamageMults: {},
+      reactionConfigs: {
+        melt: { damageMult: 2.15, cooldownSec: 0.45 },
+        superconduct: { damageMult: 1.55, cooldownSec: 0.45 },
+        overload: { damageMult: 1.65, cooldownSec: 0.48 },
+        toxic_combustion: { damageMult: 1.5, cooldownSec: 0.48 },
+        frostbite: { damageMult: 1.45, cooldownSec: 0.55 },
+        venom_conduct: { damageMult: 1.45, cooldownSec: 0.48 },
+        arcane_echo: { damageMult: 1.55, cooldownSec: 0.45 },
+      },
+    },
+    audio: {
+      bgmVolume: 0.45,
+      sfxVolume: 0.75,
+      tracks: {
+        title: '',
+        blood_citadel: '',
+        molten_abyss: '',
+        boss: '',
+      },
     },
     customAssets: {
       characters: {
@@ -99,6 +181,24 @@ export function getDefaultGameConfig(): GameCustomConfig {
 
 function mergeConfig(base: GameCustomConfig, patch?: Partial<GameCustomConfig> | null): GameCustomConfig {
   if (!patch) return base;
+  const mergedMonsters = { ...base.monsters };
+  if (patch.monsters) {
+    (Object.keys(base.monsters) as EnemyType[]).forEach((k) => {
+      if (patch.monsters?.[k]) {
+        mergedMonsters[k] = { ...base.monsters[k], ...patch.monsters[k] };
+      }
+    });
+  }
+
+  const mergedReactions = { ...base.combat.reactionConfigs };
+  if (patch.combat?.reactionConfigs) {
+    (Object.keys(base.combat.reactionConfigs) as ReactionId[]).forEach((r) => {
+      if (patch.combat?.reactionConfigs?.[r]) {
+        mergedReactions[r] = { ...base.combat.reactionConfigs[r], ...patch.combat.reactionConfigs[r] };
+      }
+    });
+  }
+
   return {
     ...base,
     ...patch,
@@ -109,6 +209,34 @@ function mergeConfig(base: GameCustomConfig, patch?: Partial<GameCustomConfig> |
       early: { ...base.difficultyPhases.early, ...(patch.difficultyPhases?.early || {}) },
       mid: { ...base.difficultyPhases.mid, ...(patch.difficultyPhases?.mid || {}) },
       late: { ...base.difficultyPhases.late, ...(patch.difficultyPhases?.late || {}) },
+    },
+    monsters: mergedMonsters,
+    stageEnemyPools: {
+      blood_citadel: {
+        ...base.stageEnemyPools.blood_citadel,
+        ...(patch.stageEnemyPools?.blood_citadel || {}),
+      },
+      molten_abyss: {
+        ...base.stageEnemyPools.molten_abyss,
+        ...(patch.stageEnemyPools?.molten_abyss || {}),
+      },
+    },
+    combat: {
+      ...base.combat,
+      ...(patch.combat || {}),
+      weaponDamageMults: {
+        ...base.combat.weaponDamageMults,
+        ...(patch.combat?.weaponDamageMults || {}),
+      },
+      reactionConfigs: mergedReactions,
+    },
+    audio: {
+      ...base.audio,
+      ...(patch.audio || {}),
+      tracks: {
+        ...base.audio.tracks,
+        ...(patch.audio?.tracks || {}),
+      },
     },
     customAssets: {
       characters: {
@@ -145,6 +273,7 @@ export function setGameConfig(next: GameCustomConfig, saveToLocal = true): void 
 export function clearLocalConfigOverride(): void {
   try {
     localStorage.removeItem(LOCAL_OVERRIDE_KEY);
+    localStorage.removeItem('abyss_custom_config_v3');
   } catch {
     // ignore
   }

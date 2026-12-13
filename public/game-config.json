@@ -1,8 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "economy": {
     "goldGainMult": 0.02,
-    "xpGainMult": 1,
+    "xpGainMult": 1.15,
     "altarCostMult": 1,
     "starCostMult": 1
   },
@@ -10,28 +10,167 @@
     "earlyEndSec": 180,
     "midEndSec": 390,
     "early": {
-      "hpMult": 1,
+      "hpMult": 2,
       "damageMult": 1,
       "speedMult": 1,
-      "spawnMult": 1,
+      "spawnMult": 0.95,
       "knockbackResist": 0.05
     },
     "mid": {
-      "hpMult": 3.5,
+      "hpMult": 5,
       "damageMult": 1.45,
-      "speedMult": 1.18,
-      "spawnMult": 1.25,
+      "speedMult": 1.15,
+      "spawnMult": 1.1,
       "knockbackResist": 0.42
     },
     "late": {
-      "hpMult": 7,
-      "damageMult": 2,
-      "speedMult": 1.4,
-      "spawnMult": 1.55,
+      "hpMult": 9,
+      "damageMult": 2.25,
+      "speedMult": 1.35,
+      "spawnMult": 1.2,
       "knockbackResist": 0.78
     },
-    "bossHpMult": 1.65,
-    "maxEnemiesCap": 230
+    "bossHpMult": 1.75,
+    "maxEnemiesCap": 110
+  },
+  "monsters": {
+    "hound": {
+      "hp": 40,
+      "damage": 13,
+      "speed": 142
+    },
+    "skeleton": {
+      "hp": 70,
+      "damage": 16,
+      "speed": 102
+    },
+    "bat": {
+      "hp": 32,
+      "damage": 12,
+      "speed": 168
+    },
+    "beholder": {
+      "hp": 106,
+      "damage": 19,
+      "speed": 86
+    },
+    "golem": {
+      "hp": 320,
+      "damage": 28,
+      "speed": 76
+    },
+    "bomber": {
+      "hp": 62,
+      "damage": 26,
+      "speed": 160
+    },
+    "shielder": {
+      "hp": 230,
+      "damage": 22,
+      "speed": 84
+    },
+    "assassin": {
+      "hp": 82,
+      "damage": 20,
+      "speed": 202
+    },
+    "boss_reaper": {
+      "hp": 4600,
+      "damage": 28,
+      "speed": 114
+    },
+    "boss_tyrant": {
+      "hp": 14000,
+      "damage": 38,
+      "speed": 114
+    },
+    "boss_vlad": {
+      "hp": 32000,
+      "damage": 48,
+      "speed": 132
+    },
+    "boss_abyss": {
+      "hp": 68000,
+      "damage": 60,
+      "speed": 114
+    },
+    "boss_sargeras": {
+      "hp": 68000,
+      "damage": 60,
+      "speed": 114
+    }
+  },
+  "stageEnemyPools": {
+    "blood_citadel": {
+      "enemies": [
+        "hound",
+        "skeleton",
+        "bat",
+        "beholder",
+        "golem",
+        "bomber",
+        "shielder"
+      ],
+      "allowRushEvent": false
+    },
+    "molten_abyss": {
+      "enemies": [
+        "hound",
+        "skeleton",
+        "bat",
+        "beholder",
+        "golem",
+        "bomber",
+        "shielder",
+        "assassin"
+      ],
+      "allowRushEvent": true
+    }
+  },
+  "combat": {
+    "globalWeaponDamageMult": 0.78,
+    "globalReactionDamageMult": 1.45,
+    "weaponDamageMults": {},
+    "reactionConfigs": {
+      "melt": {
+        "damageMult": 2.15,
+        "cooldownSec": 0.45
+      },
+      "superconduct": {
+        "damageMult": 1.55,
+        "cooldownSec": 0.45
+      },
+      "overload": {
+        "damageMult": 1.65,
+        "cooldownSec": 0.48
+      },
+      "toxic_combustion": {
+        "damageMult": 1.5,
+        "cooldownSec": 0.48
+      },
+      "frostbite": {
+        "damageMult": 1.45,
+        "cooldownSec": 0.55
+      },
+      "venom_conduct": {
+        "damageMult": 1.45,
+        "cooldownSec": 0.48
+      },
+      "arcane_echo": {
+        "damageMult": 1.55,
+        "cooldownSec": 0.45
+      }
+    }
+  },
+  "audio": {
+    "bgmVolume": 0.45,
+    "sfxVolume": 0.75,
+    "tracks": {
+      "title": "",
+      "blood_citadel": "",
+      "molten_abyss": "",
+      "boss": ""
+    }
   },
   "customAssets": {
     "characters": {
