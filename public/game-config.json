@@ -166,10 +166,10 @@
     "bgmVolume": 0.45,
     "sfxVolume": 0.75,
     "tracks": {
-      "title": "",
-      "blood_citadel": "",
+      "title": "./assets/custom/bgm_title.mp3?v=1797225840953",
+      "blood_citadel": "./assets/custom/bgm_blood_citadel.mp3?v=1797225852248",
       "molten_abyss": "",
-      "boss": ""
+      "boss": "./assets/custom/bgm_boss.mp3?v=1797225859129"
     }
   },
   "customAssets": {
