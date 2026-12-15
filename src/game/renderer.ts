@@ -1,5 +1,5 @@
 import { getGameConfig } from './config';
-import { ALL_ENEMY_TYPES, CHARACTERS, STAGES } from './data';
+import { ALL_ENEMY_TYPES, CHARACTERS, RELICS, STAGES } from './data';
 import {
   BeamEffect,
   Brazier,
@@ -13,8 +13,10 @@ import {
   Pickup,
   PlayerState,
   Projectile,
+  RelicShrine,
   SlashEffect,
   StageId,
+  VoidPortal,
   ZoneEffect,
 } from './types';
 
@@ -39,6 +41,10 @@ export interface RenderContextState {
   texts: FloatingText[];
   pickups: Pickup[];
   braziers: Brazier[];
+  relicShrines: RelicShrine[];
+  voidPortals: VoidPortal[];
+  arenaHalfSize: number;
+  arenaBorderColor: string;
   orbitBlades: Array<{ x: number; y: number; angle: number; radius: number; evolved: boolean }>;
   sanctumRadius: number;
   sanctumEvolved: boolean;
@@ -153,6 +159,27 @@ export class GameRenderer {
       'rgba(125, 211, 252, 0.7)',
       null
     );
+    makeZone(
+      'void_well',
+      [
+        [0, 'rgba(15, 23, 42, 0.72)'],
+        [0.45, 'rgba(99, 102, 241, 0.42)'],
+        [0.8, 'rgba(126, 34, 206, 0.28)'],
+        [1, 'rgba(76, 29, 149, 0)'],
+      ],
+      'rgba(165, 180, 252, 0.72)',
+      [9, 6]
+    );
+    makeZone(
+      'blizzard_zone',
+      [
+        [0, 'rgba(186, 230, 253, 0.34)'],
+        [0.65, 'rgba(56, 189, 248, 0.24)'],
+        [1, 'rgba(14, 116, 144, 0)'],
+      ],
+      'rgba(125, 211, 252, 0.68)',
+      [12, 7]
+    );
 
     // 2. Pre-rendered XP Gems, Gold & Chest sprites — 1 drawImage per pickup!
     const gemDefs: Array<[string, string, string, number]> = [
@@ -247,7 +274,20 @@ export class GameRenderer {
     }
 
     // 3. Pre-render default vector enemies (normal / frozen / hit variants)
-    const cachedTypes: EnemyType[] = ['hound', 'skeleton', 'bomber', 'shielder', 'assassin', 'beholder', 'golem'];
+    const cachedTypes: EnemyType[] = [
+      'hound',
+      'skeleton',
+      'bomber',
+      'shielder',
+      'assassin',
+      'beholder',
+      'golem',
+      'frost_mage',
+      'necromancer',
+      'void_blinker',
+      'butcher',
+      'broodmother',
+    ];
     const states: Array<'normal' | 'frozen' | 'hit'> = ['normal', 'frozen', 'hit'];
     const size = this.ENEMY_CACHE_SIZE;
     const half = size * 0.5;
@@ -390,6 +430,111 @@ export class GameRenderer {
           octx.arc(r * 0.25, -r * 0.2, 4, 0, Math.PI * 2);
           octx.arc(-r * 0.25, -r * 0.2, 4, 0, Math.PI * 2);
           octx.fill();
+        } else if (type === 'frost_mage') {
+          octx.fillStyle = isHit ? '#ffffff' : isFrozen ? '#bae6fd' : '#0c4a6e';
+          octx.strokeStyle = '#38bdf8';
+          octx.lineWidth = 2.6;
+          octx.beginPath();
+          octx.moveTo(0, -r * 1.15);
+          octx.lineTo(r * 0.92, r * 0.85);
+          octx.lineTo(-r * 0.92, r * 0.85);
+          octx.closePath();
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = '#e0f2fe';
+          octx.beginPath();
+          octx.arc(r * 0.22, -r * 0.15, 3.2, 0, Math.PI * 2);
+          octx.arc(-r * 0.22, -r * 0.15, 3.2, 0, Math.PI * 2);
+          octx.fill();
+          octx.fillStyle = '#67e8f9';
+          octx.beginPath();
+          octx.moveTo(0, -r * 1.38);
+          octx.lineTo(r * 0.24, -r * 0.92);
+          octx.lineTo(-r * 0.24, -r * 0.92);
+          octx.closePath();
+          octx.fill();
+        } else if (type === 'necromancer') {
+          octx.fillStyle = isHit ? '#ffffff' : isFrozen ? '#67e8f9' : '#14532d';
+          octx.strokeStyle = '#a3e635';
+          octx.lineWidth = 2.6;
+          octx.beginPath();
+          octx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = isHit ? '#ffffff' : '#0f172a';
+          octx.beginPath();
+          octx.arc(0, -r * 0.18, r * 0.56, 0, Math.PI * 2);
+          octx.fill();
+          octx.fillStyle = '#bef264';
+          octx.beginPath();
+          octx.arc(r * 0.18, -r * 0.2, 3.3, 0, Math.PI * 2);
+          octx.arc(-r * 0.18, -r * 0.2, 3.3, 0, Math.PI * 2);
+          octx.fill();
+          octx.strokeStyle = '#d9f99d';
+          octx.lineWidth = 2.8;
+          octx.beginPath();
+          octx.moveTo(r * 0.82, r * 0.7);
+          octx.lineTo(r * 0.82, -r * 0.9);
+          octx.stroke();
+          octx.fillStyle = '#84cc16';
+          octx.beginPath();
+          octx.arc(r * 0.82, -r * 0.98, 5, 0, Math.PI * 2);
+          octx.fill();
+        } else if (type === 'void_blinker') {
+          octx.fillStyle = isHit ? '#ffffff' : isFrozen ? '#67e8f9' : '#312e81';
+          octx.strokeStyle = '#c084fc';
+          octx.lineWidth = 2.6;
+          octx.beginPath();
+          octx.moveTo(r * 1.25, 0);
+          octx.lineTo(0, -r * 0.95);
+          octx.lineTo(-r * 1.05, 0);
+          octx.lineTo(0, r * 0.95);
+          octx.closePath();
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = '#f0abfc';
+          octx.beginPath();
+          octx.arc(r * 0.24, 0, 4.4, 0, Math.PI * 2);
+          octx.fill();
+        } else if (type === 'butcher') {
+          octx.fillStyle = isHit ? '#ffffff' : isFrozen ? '#67e8f9' : '#450a0a';
+          octx.strokeStyle = '#ef4444';
+          octx.lineWidth = 3.2;
+          octx.beginPath();
+          octx.roundRect(-r * 0.95, -r * 0.88, r * 1.9, r * 1.76, 10);
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = '#cbd5e1';
+          octx.strokeStyle = '#1e293b';
+          octx.lineWidth = 2;
+          octx.beginPath();
+          octx.rect(r * 0.65, -r * 1.05, r * 0.55, r * 1.2);
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = '#fde047';
+          octx.beginPath();
+          octx.arc(r * 0.16, -r * 0.25, 3.8, 0, Math.PI * 2);
+          octx.arc(-r * 0.28, -r * 0.25, 3.8, 0, Math.PI * 2);
+          octx.fill();
+        } else if (type === 'broodmother') {
+          octx.fillStyle = isHit ? '#ffffff' : isFrozen ? '#67e8f9' : '#1a2e05';
+          octx.strokeStyle = '#84cc16';
+          octx.lineWidth = 3;
+          octx.beginPath();
+          octx.ellipse(0, 0, r * 1.1, r * 0.9, 0, 0, Math.PI * 2);
+          octx.fill();
+          octx.stroke();
+          octx.fillStyle = '#a3e635';
+          for (const [px, py, pr] of [
+            [-r * 0.35, -r * 0.25, 5],
+            [r * 0.3, -r * 0.18, 4.5],
+            [0, r * 0.28, 5.2],
+            [-r * 0.45, r * 0.22, 3.8],
+          ]) {
+            octx.beginPath();
+            octx.arc(px, py, pr, 0, Math.PI * 2);
+            octx.fill();
+          }
         }
         this.defaultEnemySprites.set(`${type}_${st}`, off);
       }
@@ -479,6 +624,38 @@ export class GameRenderer {
       o.fill();
       o.stroke();
     });
+
+    makeProj('swarm', (o) => {
+      o.fillStyle = '#a3e635';
+      o.strokeStyle = '#14532d';
+      o.lineWidth = 1.6;
+      o.beginPath();
+      o.moveTo(14, 0);
+      o.lineTo(-4, -9);
+      o.lineTo(-10, 0);
+      o.lineTo(-4, 9);
+      o.closePath();
+      o.fill();
+      o.stroke();
+      o.fillStyle = '#fef08a';
+      o.beginPath();
+      o.arc(5, 0, 2.5, 0, Math.PI * 2);
+      o.fill();
+    });
+
+    makeProj('frost_splinter', (o) => {
+      o.fillStyle = '#bae6fd';
+      o.strokeStyle = '#0284c7';
+      o.lineWidth = 1.6;
+      o.beginPath();
+      o.moveTo(16, 0);
+      o.lineTo(0, -6);
+      o.lineTo(-14, 0);
+      o.lineTo(0, 6);
+      o.closePath();
+      o.fill();
+      o.stroke();
+    });
   }
 
   public setStage(_stageId: StageId): void {
@@ -545,7 +722,14 @@ export class GameRenderer {
 
   public render(ctx: CanvasRenderingContext2D, width: number, height: number, state: RenderContextState): void {
     ctx.save();
-    ctx.fillStyle = state.stageId === 'molten_abyss' ? '#120809' : '#0c0b12';
+    ctx.fillStyle =
+      state.stageId === 'molten_abyss'
+        ? '#120809'
+        : state.stageId === 'frost_sanctum'
+        ? '#07111b'
+        : state.stageId === 'void_rift'
+        ? '#0b0716'
+        : '#0c0b12';
     ctx.fillRect(0, 0, width, height);
 
     const camX = state.cameraX + state.shakeX;
@@ -555,16 +739,19 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(width * 0.5 - camX, height * 0.5 - camY);
 
-    // LAYER 1: Floor
+    // LAYER 1: Floor & Bounded Arena Walls
     this.drawFloor(ctx, state.stageId, camX, camY, width, height, state.time);
+    this.drawArenaBounds(ctx, state.arenaHalfSize, state.arenaBorderColor, state.time, camX, camY, width, height);
 
     // LAYER 2: Friendly ground zones (offscreen cached -> zero per-frame gradients!)
     this.drawZones(ctx, state.zones, state.time, fxAlpha, false, camX, camY, width, height);
     this.drawCrimsonSanctum(ctx, state, fxAlpha);
 
-    // LAYER 3: Pickups & Braziers (viewport-culled & offscreen sprite cached!)
+    // LAYER 3: Pickups, Braziers, Relic Shrines & Void Portals
     this.drawPickups(ctx, state.pickups, state.time, camX, camY, width, height);
     this.drawBraziers(ctx, state.braziers, state.time);
+    this.drawRelicShrines(ctx, state.relicShrines, state.time);
+    this.drawVoidPortals(ctx, state.voidPortals, state.time);
 
     // LAYER 4: Player Attack FX beneath entities (so enemies & player ALWAYS stay readable!)
     ctx.save();
@@ -607,6 +794,7 @@ export class GameRenderer {
 
     ctx.restore();
 
+    this.drawShrineIndicators(ctx, width, height, state);
     this.drawScreenAtmosphere(ctx, width, height, state);
     ctx.restore();
   }
@@ -633,7 +821,14 @@ export class GameRenderer {
         const octx = off.getContext('2d');
         if (octx) {
           octx.drawImage(img, 0, 0, tileSize, tileSize);
-          octx.fillStyle = stageId === 'molten_abyss' ? 'rgba(18, 6, 4, 0.36)' : 'rgba(10, 9, 18, 0.38)';
+          octx.fillStyle =
+            stageId === 'molten_abyss'
+              ? 'rgba(18, 6, 4, 0.36)'
+              : stageId === 'frost_sanctum'
+              ? 'rgba(6, 18, 32, 0.34)'
+              : stageId === 'void_rift'
+              ? 'rgba(12, 6, 26, 0.34)'
+              : 'rgba(10, 9, 18, 0.38)';
           octx.fillRect(0, 0, tileSize, tileSize);
           this.floorPatterns[stageId] = ctx.createPattern(off, 'repeat');
         }
@@ -644,7 +839,14 @@ export class GameRenderer {
         ctx.fillRect(camX - halfW, camY - halfH, halfW * 2, halfH * 2);
       }
     } else {
-      ctx.fillStyle = stageId === 'molten_abyss' ? '#1c0d0c' : '#14121d';
+      ctx.fillStyle =
+        stageId === 'molten_abyss'
+          ? '#1c0d0c'
+          : stageId === 'frost_sanctum'
+          ? '#0c1c2c'
+          : stageId === 'void_rift'
+          ? '#140b24'
+          : '#14121d';
       ctx.fillRect(camX - halfW, camY - halfH, halfW * 2, halfH * 2);
     }
 
@@ -658,6 +860,10 @@ export class GameRenderer {
         ctx.strokeStyle =
           stageId === 'molten_abyss'
             ? `rgba(249, 115, 22, ${pulse * 1.2})`
+            : stageId === 'frost_sanctum'
+            ? `rgba(56, 189, 248, ${pulse * 1.25})`
+            : stageId === 'void_rift'
+            ? `rgba(192, 132, 252, ${pulse * 1.25})`
             : `rgba(217, 174, 102, ${pulse})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -666,6 +872,228 @@ export class GameRenderer {
       }
     }
     ctx.restore();
+  }
+
+  private drawArenaBounds(
+    ctx: CanvasRenderingContext2D,
+    halfSize: number,
+    borderColor: string,
+    time: number,
+    camX: number,
+    camY: number,
+    width: number,
+    height: number
+  ): void {
+    const viewL = camX - width * 0.5 - 120;
+    const viewR = camX + width * 0.5 + 120;
+    const viewT = camY - height * 0.5 - 120;
+    const viewB = camY + height * 0.5 + 120;
+    // Fast skip when viewport is completely inside the arena
+    if (viewL > -halfSize + 40 && viewR < halfSize - 40 && viewT > -halfSize + 40 && viewB < halfSize - 40) {
+      return;
+    }
+
+    ctx.save();
+    // Dark abyssal void mask outside the bounded arena
+    ctx.fillStyle = 'rgba(4, 3, 10, 0.78)';
+    if (viewL < -halfSize) ctx.fillRect(viewL, viewT, -halfSize - viewL, viewB - viewT);
+    if (viewR > halfSize) ctx.fillRect(halfSize, viewT, viewR - halfSize, viewB - viewT);
+    const midL = Math.max(viewL, -halfSize);
+    const midR = Math.min(viewR, halfSize);
+    if (midR > midL) {
+      if (viewT < -halfSize) ctx.fillRect(midL, viewT, midR - midL, -halfSize - viewT);
+      if (viewB > halfSize) ctx.fillRect(midL, halfSize, midR - midL, viewB - halfSize);
+    }
+
+    // Outer runic barrier wall
+    const pulse = 0.75 + 0.25 * Math.sin(time * 3.2);
+    ctx.strokeStyle = borderColor;
+    ctx.globalAlpha = 0.85 * pulse;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(-halfSize, -halfSize, halfSize * 2, halfSize * 2);
+
+    ctx.strokeStyle = '#fef08a';
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([22, 16]);
+    ctx.strokeRect(-halfSize + 10, -halfSize + 10, halfSize * 2 - 20, halfSize * 2 - 20);
+    ctx.restore();
+  }
+
+  private drawRelicShrines(ctx: CanvasRenderingContext2D, shrines: RelicShrine[], time: number): void {
+    for (let i = 0; i < shrines.length; i++) {
+      const s = shrines[i];
+      if (s.collected) continue;
+      const relic = RELICS[s.relicId];
+      const pulse = 1 + 0.1 * Math.sin(time * 4.5 + i * 2);
+      const bob = Math.sin(time * 3.5 + i) * 5;
+
+      ctx.save();
+      ctx.translate(s.x, s.y);
+
+      // Golden sky beacon beam
+      const beamGrad = ctx.createLinearGradient(0, -170, 0, 22);
+      beamGrad.addColorStop(0, 'rgba(251, 191, 36, 0)');
+      beamGrad.addColorStop(1, `${relic.color}55`);
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(-30, -170, 60, 192);
+
+      // Stone altar base
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = relic.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 36 * pulse, 18 * pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 26, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Floating Relic orb + icon
+      ctx.fillStyle = 'rgba(10, 9, 20, 0.9)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, -14 + bob, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 20px "Segoe UI Emoji", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(relic.icon, 0, -13 + bob);
+
+      // Shrine name label
+      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#09080f';
+      ctx.fillText(`🏛 遗物祭坛 · ${relic.name}`, 1, -44);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`🏛 遗物祭坛 · ${relic.name}`, 0, -45);
+
+      ctx.restore();
+    }
+  }
+
+  private drawVoidPortals(ctx: CanvasRenderingContext2D, portals: VoidPortal[], time: number): void {
+    for (let i = 0; i < portals.length; i++) {
+      const vp = portals[i];
+      if (vp.dead) continue;
+      ctx.save();
+      ctx.translate(vp.x, vp.y);
+      const pulse = 1 + 0.08 * Math.sin(time * 7 + vp.id);
+      const r = 34 * pulse;
+
+      // Swirling rift core
+      ctx.fillStyle = vp.hitFlash > 0 ? '#ffffff' : 'rgba(24, 10, 48, 0.92)';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.rotate(time * 2.8);
+      ctx.strokeStyle = '#818cf8';
+      ctx.lineWidth = 2.4;
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (0.45 + k * 0.2), k * 2, k * 2 + Math.PI * 1.15);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // HP bar above portal
+      ctx.save();
+      ctx.translate(vp.x, vp.y);
+      const barW = 58;
+      ctx.fillStyle = 'rgba(0,0,0,0.8)';
+      ctx.fillRect(-barW * 0.5, -46, barW, 6);
+      ctx.fillStyle = '#c084fc';
+      ctx.fillRect(-barW * 0.5 + 1, -45, (barW - 2) * Math.max(0, vp.hp / vp.maxHp), 4);
+      ctx.restore();
+    }
+  }
+
+  private drawShrineIndicators(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: RenderContextState
+  ): void {
+    if (!state.relicShrines || state.relicShrines.length === 0) return;
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const padX = Math.max(76, Math.min(cx - 48, cx - 72));
+    const padY = Math.max(76, Math.min(cy - 48, cy - 72));
+
+    for (let i = 0; i < state.relicShrines.length; i++) {
+      const s = state.relicShrines[i];
+      if (s.collected) continue;
+      const sx = s.x - state.cameraX + cx;
+      const sy = s.y - state.cameraY + cy;
+      // Already visible on screen -> no edge indicator needed
+      if (sx > 56 && sx < width - 56 && sy > 56 && sy < height - 56) continue;
+
+      const dx = s.x - state.player.x;
+      const dy = s.y - state.player.y;
+      const dist = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const t = Math.min(
+        Math.abs(cos) > 1e-4 ? padX / Math.abs(cos) : 9999,
+        Math.abs(sin) > 1e-4 ? padY / Math.abs(sin) : 9999
+      );
+      const ix = cx + cos * t;
+      const iy = cy + sin * t;
+      const relic = RELICS[s.relicId];
+
+      ctx.save();
+      ctx.translate(ix, iy);
+
+      // Golden direction chevron
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#09080f';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(26, 0);
+      ctx.lineTo(14, -8);
+      ctx.lineTo(14, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Badge pill
+      ctx.fillStyle = 'rgba(15, 12, 26, 0.88)';
+      ctx.strokeStyle = relic.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 14px "Segoe UI Emoji", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(relic.icon, 0, 0);
+
+      ctx.font = '800 11px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#09080f';
+      ctx.fillText(`${Math.round(dist / 10)}m`, 1, 26);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`${Math.round(dist / 10)}m`, 0, 25);
+
+      ctx.restore();
+    }
   }
 
   private drawZones(
@@ -688,7 +1116,12 @@ export class GameRenderer {
       if (Math.abs(z.x - camX) > halfW + z.radius || Math.abs(z.y - camY) > halfH + z.radius) continue;
 
       const ratio = Math.max(0, Math.min(1, z.life / z.maxLife));
-      if (z.kind === 'magma' || z.kind === 'lava_geyser_active' || z.kind === 'poison_pool') {
+      if (
+        z.kind === 'magma' ||
+        z.kind === 'lava_geyser_active' ||
+        z.kind === 'poison_pool' ||
+        z.kind === 'blizzard_zone'
+      ) {
         const sprite = this.zoneSprites.get(z.kind);
         if (sprite) {
           const prevAlpha = ctx.globalAlpha;
@@ -697,6 +1130,25 @@ export class GameRenderer {
           ctx.drawImage(sprite, z.x - z.radius, z.y - z.radius, d, d);
           ctx.globalAlpha = prevAlpha;
         }
+      } else if (z.kind === 'void_well') {
+        ctx.save();
+        const sprite = this.zoneSprites.get('void_well');
+        if (sprite) {
+          ctx.globalAlpha = Math.max(0.08, ratio * alphaScale);
+          const d = z.radius * 2;
+          ctx.drawImage(sprite, z.x - z.radius, z.y - z.radius, d, d);
+        }
+        ctx.globalAlpha = Math.max(0.15, ratio * alphaScale);
+        ctx.translate(z.x, z.y);
+        ctx.rotate(-time * 2.2);
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2.4;
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * (0.28 + k * 0.24), k * 2.1, k * 2.1 + Math.PI * 1.15);
+          ctx.stroke();
+        }
+        ctx.restore();
       } else if (z.kind === 'star_circle') {
         ctx.save();
         const sprite = this.zoneSprites.get('star_circle');
@@ -1202,6 +1654,10 @@ export class GameRenderer {
           ? '#450a0a'
           : e.type === 'boss_vlad'
           ? '#4c0519'
+          : e.type === 'boss_freya'
+          ? '#0c4a6e'
+          : e.type === 'boss_nzoth'
+          ? '#1e1038'
           : '#2e1065';
       const bossTrim =
         e.type === 'boss_reaper'
@@ -1210,6 +1666,10 @@ export class GameRenderer {
           ? '#fde047'
           : e.type === 'boss_tyrant'
           ? '#f97316'
+          : e.type === 'boss_freya'
+          ? '#67e8f9'
+          : e.type === 'boss_nzoth'
+          ? '#c084fc'
           : '#f43f5e';
 
       ctx.strokeStyle = e.enraged ? '#fde047' : bossTrim;
@@ -1226,7 +1686,14 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = e.type === 'boss_sargeras' ? '#f97316' : '#eab308';
+      ctx.fillStyle =
+        e.type === 'boss_sargeras'
+          ? '#f97316'
+          : e.type === 'boss_freya'
+          ? '#bae6fd'
+          : e.type === 'boss_nzoth'
+          ? '#a855f7'
+          : '#eab308';
       ctx.beginPath();
       ctx.moveTo(-r * 0.45, -r * 0.6);
       ctx.quadraticCurveTo(-r * 1.15, -r * 1.25, -r * 0.65, -r * 1.48);
@@ -1241,11 +1708,27 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.28, -r * 0.15, 7, 4, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(r * 0.28, -r * 0.15, 7, 4, 0.25, 0, Math.PI * 2);
-      ctx.fill();
+      if (e.type === 'boss_nzoth') {
+        // Giant central cosmic eye
+        ctx.fillStyle = '#fae8ff';
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.08, r * 0.56, r * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#9333ea';
+        ctx.beginPath();
+        ctx.arc(0, -r * 0.08, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#09080f';
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.08, 4, r * 0.18, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = e.type === 'boss_freya' ? '#e0f2fe' : '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.28, -r * 0.15, 7, 4, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.28, -r * 0.15, 7, 4, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -1270,7 +1753,11 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    if ((e.isElite || e.type === 'golem' || e.type === 'shielder') && !e.isBoss && e.hp < e.maxHp) {
+    if (
+      (e.isElite || e.type === 'golem' || e.type === 'shielder' || e.type === 'butcher' || e.type === 'broodmother') &&
+      !e.isBoss &&
+      e.hp < e.maxHp
+    ) {
       const w = r * 1.8;
       ctx.fillStyle = 'rgba(0,0,0,0.75)';
       ctx.fillRect(-w / 2, -r - 12, w, 5);
@@ -1394,14 +1881,55 @@ export class GameRenderer {
         for (let ring = 0; ring < 3; ring++) {
           ctx.save();
           ctx.rotate(time * (7 + ring * 2.5) + p.id + ring * 1.2);
-          ctx.strokeStyle = ring === 0 ? '#e0f2fe' : p.color;
-          ctx.lineWidth = 3.2 - ring * 0.7;
+          ctx.strokeStyle =
+            ring === 0 ? '#e0f2fe' : ring === 2 && p.glowColor ? p.glowColor : p.color;
+          ctx.lineWidth = (p.evolved ? 3.8 : 3.2) - ring * 0.7;
           const rr = p.radius * (0.36 + ring * 0.28);
           ctx.beginPath();
           ctx.arc(0, 0, rr, 0, Math.PI * 1.35);
           ctx.stroke();
           ctx.restore();
         }
+        ctx.restore();
+        continue;
+      }
+
+      if (p.isTeslaOrb) {
+        ctx.translate(p.x, p.y);
+        const pulse = 1 + 0.14 * Math.sin(time * 16 + p.id);
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.72 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.rotate(time * 9 + p.id);
+        ctx.strokeStyle = p.glowColor || '#c084fc';
+        ctx.lineWidth = 2.4;
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * (1.05 + k * 0.25), k * Math.PI, k * Math.PI + Math.PI * 0.85);
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
+
+      if (p.isFlameWave) {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(8, p.radius * 0.32);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-p.radius * 0.35, 0, p.radius * 0.92, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = Math.max(3, p.radius * 0.12);
+        ctx.beginPath();
+        ctx.arc(-p.radius * 0.32, 0, p.radius * 0.96, -0.72, 0.72);
+        ctx.stroke();
         ctx.restore();
         continue;
       }
@@ -1420,7 +1948,15 @@ export class GameRenderer {
 
       ctx.translate(p.x, p.y);
 
-      if (p.weaponId === 'frost_lance') {
+      if (p.isSwarm) {
+        ctx.rotate(p.angle);
+        const sp = this.projectileSprites.get('swarm');
+        if (sp) ctx.drawImage(sp, -24, -24);
+      } else if (p.isFrostSplinter) {
+        ctx.rotate(p.angle);
+        const sp = this.projectileSprites.get('frost_splinter');
+        if (sp) ctx.drawImage(sp, -24, -24);
+      } else if (p.weaponId === 'frost_lance') {
         ctx.rotate(p.angle);
         const sp = this.projectileSprites.get(p.evolved ? 'frost_lance_evo' : 'frost_lance');
         if (sp) ctx.drawImage(sp, -24, -24);
@@ -1546,7 +2082,14 @@ export class GameRenderer {
         const e = this.ambientEmbers[i];
         const ex = (((e.x + state.time * e.vx - state.cameraX * 0.25) % width) + width) % width;
         const ey = (((e.y + state.time * e.vy - state.cameraY * 0.25) % height) + height) % height;
-        ctx.fillStyle = state.stageId === 'molten_abyss' ? '#fb923c' : e.color;
+        ctx.fillStyle =
+          state.stageId === 'molten_abyss'
+            ? '#fb923c'
+            : state.stageId === 'frost_sanctum'
+            ? '#bae6fd'
+            : state.stageId === 'void_rift'
+            ? '#c084fc'
+            : e.color;
         ctx.globalAlpha = e.alpha * 0.6;
         ctx.beginPath();
         ctx.arc(ex, ey, e.r, 0, Math.PI * 2);
@@ -1576,7 +2119,16 @@ export class GameRenderer {
           Math.max(width, height) * 0.74
         );
         vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        vig.addColorStop(1, state.stageId === 'molten_abyss' ? 'rgba(20, 4, 2, 0.54)' : 'rgba(6, 4, 12, 0.52)');
+        vig.addColorStop(
+          1,
+          state.stageId === 'molten_abyss'
+            ? 'rgba(20, 4, 2, 0.54)'
+            : state.stageId === 'frost_sanctum'
+            ? 'rgba(4, 16, 28, 0.52)'
+            : state.stageId === 'void_rift'
+            ? 'rgba(12, 4, 24, 0.56)'
+            : 'rgba(6, 4, 12, 0.52)'
+        );
         octx.fillStyle = vig;
         octx.fillRect(0, 0, width, height);
       }

@@ -1,6 +1,6 @@
 import { getGameConfig } from './config';
 
-export type BgmTrackKey = 'title' | 'blood_citadel' | 'molten_abyss' | 'boss';
+export type BgmTrackKey = 'title' | 'blood_citadel' | 'molten_abyss' | 'frost_sanctum' | 'void_rift' | 'boss';
 
 // Dark-Fantasy Audio Engine: supports custom MP3/OGG/WAV BGM tracks (via Workshop or public/assets/)
 // with automatic seamless fallback to procedural Web Audio synth + throttled crisp SFX.

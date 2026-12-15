@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>暗渊幸存者 v4.0 · Abyss Survivors</title>
+    <title>暗渊幸存者 v5.0 · Abyss Survivors</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -57,6 +57,7 @@
                 </div>
               </div>
               <div class="hud-slots-row">
+                <div id="hud-relics" class="hud-relics-row"></div>
                 <div id="hud-elements" class="hud-blessings-row"></div>
                 <div id="hud-weapons" class="hud-slots"></div>
                 <div id="hud-passives" class="hud-slots hud-slots-passive"></div>
@@ -84,7 +85,7 @@
             <button id="btn-shake-toggle" class="hud-icon-btn" title="切换屏幕震动强度">震屏：微弱</button>
             <button id="btn-aim-toggle" class="hud-icon-btn" title="切换瞄准模式 (Tab)">自动瞄准</button>
             <button id="btn-audio-toggle" class="hud-icon-btn" title="开关音乐/音效">🔊 音效开</button>
-            <button id="btn-codex-hud" class="hud-icon-btn" title="查看5元素15武器与超武图鉴">📖 图鉴</button>
+            <button id="btn-codex-hud" class="hud-icon-btn" title="查看 5 元素 20 武器、10 三阶神武与 8 遗物图鉴">📖 图鉴</button>
             <button id="btn-pause" class="hud-icon-btn" title="暂停游戏 (Esc)">⏸ 暂停</button>
           </div>
         </div>
@@ -121,9 +122,9 @@
 
         <div class="menu-container">
           <header class="menu-header">
-            <div class="menu-eyebrow">DARK ARCANE ROGUELITE SURVIVORS · V4.0</div>
+            <div class="menu-eyebrow">DARK ARCANE ROGUELITE SURVIVORS · V5.0</div>
             <h1 class="menu-title">暗渊幸存者</h1>
-            <p class="menu-subtitle">5 元素 × 15 武器 × 15 被动 × 5 组三阶神武融合 · 满级极限精炼</p>
+            <p class="menu-subtitle">4 大有界战场 · 8 件流派遗物 · 20 武器 × 10 组三阶神武 · 被动彻底解绑</p>
 
             <div class="menu-top-bar">
               <div class="meta-pill">♛ 深渊金币：<b id="menu-gold">0</b></div>
@@ -153,11 +154,14 @@
           <section id="char-grid" class="char-grid"></section>
 
           <footer class="menu-actions">
+            <button id="btn-open-relics" class="btn-secondary">
+              <span class="btn-icon">🏛</span> 遗物库 (<span id="menu-relic-count">0/2</span>)
+            </button>
             <button id="btn-open-altar" class="btn-secondary">
-              <span class="btn-icon">✦</span> 暗黑祭坛（16 项成长）
+              <span class="btn-icon">✦</span> 暗黑祭坛（21 项成长）
             </button>
             <button id="btn-open-codex" class="btn-secondary">
-              <span class="btn-icon">📖</span> 5 元素 15 武器图鉴
+              <span class="btn-icon">📖</span> 20 武器与遗物图鉴
             </button>
             <button id="btn-start-game" class="btn-primary">
               <span class="btn-icon">⚔</span> 踏入暗渊 · 开始征战
@@ -205,7 +209,7 @@
           <p class="modal-hint">随时调节防光污染特效、自动赐福与震屏手感</p>
           <div class="modal-btn-stack">
             <button id="btn-resume" class="btn-primary">继续战斗</button>
-            <button id="btn-pause-codex" class="btn-secondary">📖 查看 5 元素与 15 超武图鉴</button>
+            <button id="btn-pause-codex" class="btn-secondary">📖 查看 20 武器 / 10 三阶神武 / 8 遗物图鉴</button>
             <button id="btn-pause-quality" class="btn-ghost">🖥 渲染画质：高清</button>
             <button id="btn-pause-fx" class="btn-ghost">✨ 特效亮度：中</button>
             <button id="btn-pause-dmgnum" class="btn-ghost">🔢 伤害飘字：全部</button>
@@ -219,26 +223,46 @@
         </div>
       </div>
 
-      <!-- Codex Modal (5 Elements Resonance + 7 Cross Reactions + 15 Evolutions across 6 Passives) -->
+      <!-- Codex Modal (5 Elements × 20 Weapons × 10 Tier-3 Fusions × 15 Free Passives × 8 Relics) -->
       <div id="codex-modal" class="modal-overlay hidden">
         <div class="modal-panel codex-panel">
           <div class="altar-header">
             <div>
-              <div class="modal-kicker">ARCANE CODEX · 5 元素 × 15 武器 × 15 被动 × 5 三阶融合</div>
-              <h2 class="modal-title">元素共鸣 · 异系反应 · 15 超武 & 5 三阶神武图鉴</h2>
+              <div class="modal-kicker">ARCANE CODEX · 5 元素 × 20 武器 × 10 三阶融合 × 15 自由被动 × 8 远古遗物</div>
+              <h2 class="modal-title">元素共鸣 · 20 武器 × 10 三阶神武 & 8 遗物图鉴</h2>
             </div>
             <button id="btn-close-codex" class="btn-primary btn-sm">关闭图鉴</button>
           </div>
-          <div class="codex-section-title">✦ 5 大元素与同系叠加共鸣（装备 2 / 3 把同元素武器激活！）</div>
+          <div class="codex-section-title">✦ 5 大元素与同系叠加共鸣（每系 4 把武器，装备 2 / 3 把激活共鸣！）</div>
           <div id="codex-elements" class="codex-elements-grid"></div>
           <div class="codex-section-title">⚡ 7 大异元素反应 & 奥术催化（不同元素武器配合触发）</div>
           <div id="codex-reactions" class="codex-reactions-grid"></div>
-          <div class="codex-section-title">🔥 5 组精选三阶神武融合（两把对应二阶超武合体并腾出 1 个新武器槽！）</div>
+          <div class="codex-section-title">🔥 10 组三阶神武融合（两把对应二阶超武直接合体并腾出 1 个新武器槽！）</div>
           <div id="codex-fusions" class="codex-recipes-grid"></div>
-          <div class="codex-section-title">★ 15 套二阶超武合成公式（9 大进阶被动，每被动至多进阶 2 把主武器）</div>
+          <div class="codex-section-title">★ 20 把主武器二阶超武觉醒（彻底解绑被动！任意武器满 Lv.5 即可直接进阶！）</div>
           <div id="codex-recipes" class="codex-recipes-grid"></div>
-          <div class="codex-section-title">🛡 6 大防御 & 机制秘宝被动（独立构筑，局内被动槽上限 6 格）</div>
+          <div class="codex-section-title">🛡 15 项全自由构筑被动（不再绑死进化公式，局内被动槽上限 6 格任意搭配）</div>
           <div id="codex-extra-passives" class="codex-reactions-grid"></div>
+          <div class="codex-section-title">🏛 8 件远古流派遗物（4 大战场各隐藏 2 座遗物祭坛，也可在遗物库用金币提前解锁）</div>
+          <div id="codex-relics" class="codex-reactions-grid"></div>
+        </div>
+      </div>
+
+      <!-- Relic Vault Modal -->
+      <div id="relics-modal" class="modal-overlay hidden">
+        <div class="modal-panel relics-panel">
+          <div class="altar-header">
+            <div>
+              <div class="modal-kicker">ANCIENT RELIC VAULT · 流派核心构筑</div>
+              <h2 class="modal-title">🏛 远古遗物库 · 出战配置</h2>
+              <div id="relics-slot-info" class="relics-slot-info">已装备 0 / 2 件遗物（4 张地图各藏 2 件可探索免费解锁，也可金币提前购买）</div>
+            </div>
+            <div class="meta-pill">♛ 可用金币：<b id="relics-gold">0</b></div>
+          </div>
+          <div id="relics-grid" class="relics-grid"></div>
+          <div class="altar-footer">
+            <button id="btn-close-relics" class="btn-primary">保存配置 · 返回主界面</button>
+          </div>
         </div>
       </div>
 
@@ -247,7 +271,7 @@
         <div class="modal-panel altar-panel">
           <div class="altar-header">
             <div>
-              <div class="modal-kicker">ALTAR OF POWER · 16 项长线永久成长</div>
+              <div class="modal-kicker">ALTAR OF POWER · 21 项长线永久成长（上限全面提升）</div>
               <h2 class="modal-title">暗黑祭坛 · 永久强化</h2>
             </div>
             <div class="meta-pill">♛ 可用金币：<b id="altar-gold">0</b></div>

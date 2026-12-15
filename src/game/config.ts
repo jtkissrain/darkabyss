@@ -39,6 +39,8 @@ export interface AudioCustomConfig {
     title: string;
     blood_citadel: string;
     molten_abyss: string;
+    frost_sanctum: string;
+    void_rift: string;
     boss: string;
   };
 }
@@ -75,12 +77,14 @@ export interface GameCustomConfig {
     stages: {
       blood_citadel: string;
       molten_abyss: string;
+      frost_sanctum: string;
+      void_rift: string;
       titleBg: string;
     };
   };
 }
 
-const LOCAL_OVERRIDE_KEY = 'abyss_custom_config_v4';
+const LOCAL_OVERRIDE_KEY = 'abyss_custom_config_v5';
 
 function buildDefaultMonsters(): Record<EnemyType, MonsterOverrideConfig> {
   const out = {} as Record<EnemyType, MonsterOverrideConfig>;
@@ -93,10 +97,10 @@ function buildDefaultMonsters(): Record<EnemyType, MonsterOverrideConfig> {
 
 export function getDefaultGameConfig(): GameCustomConfig {
   return {
-    version: 4,
+    version: 5,
     economy: {
-      goldGainMult: 0.02, // ~50x gold reduction per player request
-      xpGainMult: 1.15, // Compensate fewer, tankier enemies for smooth pacing
+      goldGainMult: 0.02, // ~50x tighter gold economy
+      xpGainMult: 1.15,
       altarCostMult: 1.0,
       starCostMult: 1.0,
     },
@@ -118,7 +122,7 @@ export function getDefaultGameConfig(): GameCustomConfig {
         knockbackResist: 0.42,
       },
       late: {
-        hpMult: 7.4, // Tankier "fewer but fiercer" monsters for silky 60 FPS & richer reactions!
+        hpMult: 7.4,
         damageMult: 2.25,
         speedMult: 1.35,
         spawnMult: 1.2,
@@ -130,18 +134,25 @@ export function getDefaultGameConfig(): GameCustomConfig {
     monsters: buildDefaultMonsters(),
     stageEnemyPools: {
       blood_citadel: {
-        // Stage 1 excludes fast-dashing assassin & rush swarm event by default (customizable in Workshop!)
-        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder'],
+        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder', 'necromancer'],
         allowRushEvent: false,
       },
       molten_abyss: {
-        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder', 'assassin'],
+        enemies: ['hound', 'skeleton', 'bat', 'beholder', 'golem', 'bomber', 'shielder', 'assassin', 'butcher', 'broodmother'],
+        allowRushEvent: true,
+      },
+      frost_sanctum: {
+        enemies: ['hound', 'skeleton', 'frost_mage', 'necromancer', 'shielder', 'golem', 'butcher', 'broodmother'],
+        allowRushEvent: false,
+      },
+      void_rift: {
+        enemies: ['bat', 'beholder', 'frost_mage', 'necromancer', 'void_blinker', 'assassin', 'butcher', 'broodmother', 'golem'],
         allowRushEvent: true,
       },
     },
     combat: {
-      globalWeaponDamageMult: 0.78, // Build-first: tone down raw weapon DPS so reactions & resonances shine!
-      globalReactionDamageMult: 1.45, // Boost cross-element reaction impact!
+      globalWeaponDamageMult: 0.78,
+      globalReactionDamageMult: 1.45,
       weaponDamageMults: {},
       reactionConfigs: {
         melt: { damageMult: 2.15, cooldownSec: 0.45 },
@@ -160,6 +171,8 @@ export function getDefaultGameConfig(): GameCustomConfig {
         title: '',
         blood_citadel: '',
         molten_abyss: '',
+        frost_sanctum: '',
+        void_rift: '',
         boss: '',
       },
     },
@@ -173,6 +186,8 @@ export function getDefaultGameConfig(): GameCustomConfig {
       stages: {
         blood_citadel: '',
         molten_abyss: '',
+        frost_sanctum: '',
+        void_rift: '',
         titleBg: '',
       },
     },
@@ -212,14 +227,10 @@ function mergeConfig(base: GameCustomConfig, patch?: Partial<GameCustomConfig> |
     },
     monsters: mergedMonsters,
     stageEnemyPools: {
-      blood_citadel: {
-        ...base.stageEnemyPools.blood_citadel,
-        ...(patch.stageEnemyPools?.blood_citadel || {}),
-      },
-      molten_abyss: {
-        ...base.stageEnemyPools.molten_abyss,
-        ...(patch.stageEnemyPools?.molten_abyss || {}),
-      },
+      blood_citadel: { ...base.stageEnemyPools.blood_citadel, ...(patch.stageEnemyPools?.blood_citadel || {}) },
+      molten_abyss: { ...base.stageEnemyPools.molten_abyss, ...(patch.stageEnemyPools?.molten_abyss || {}) },
+      frost_sanctum: { ...base.stageEnemyPools.frost_sanctum, ...(patch.stageEnemyPools?.frost_sanctum || {}) },
+      void_rift: { ...base.stageEnemyPools.void_rift, ...(patch.stageEnemyPools?.void_rift || {}) },
     },
     combat: {
       ...base.combat,
@@ -265,7 +276,7 @@ export function setGameConfig(next: GameCustomConfig, saveToLocal = true): void 
     try {
       localStorage.setItem(LOCAL_OVERRIDE_KEY, JSON.stringify(activeConfig));
     } catch {
-      // ignore quota error when large data URLs exist (disk sync handles those)
+      // ignore quota error
     }
   }
 }
@@ -273,6 +284,7 @@ export function setGameConfig(next: GameCustomConfig, saveToLocal = true): void 
 export function clearLocalConfigOverride(): void {
   try {
     localStorage.removeItem(LOCAL_OVERRIDE_KEY);
+    localStorage.removeItem('abyss_custom_config_v4');
     localStorage.removeItem('abyss_custom_config_v3');
   } catch {
     // ignore
@@ -288,7 +300,7 @@ export async function initGameConfig(): Promise<GameCustomConfig> {
       cfg = mergeConfig(cfg, fileCfg);
     }
   } catch {
-    // fallback to defaults
+    // fallback
   }
   try {
     const raw = localStorage.getItem(LOCAL_OVERRIDE_KEY);

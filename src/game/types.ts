@@ -1,6 +1,6 @@
 export type CharacterId = 'jiatao' | 'wangping' | 'huanghongjia';
 
-export type StageId = 'blood_citadel' | 'molten_abyss';
+export type StageId = 'blood_citadel' | 'molten_abyss' | 'frost_sanctum' | 'void_rift';
 
 export type DifficultyId = 'normal' | 'nightmare' | 'inferno';
 
@@ -28,24 +28,44 @@ export type FusionId =
   | 'fusion_plague_storm'
   | 'fusion_starbreaker'
   | 'fusion_frostvenom'
-  | 'fusion_omnimatrix';
+  | 'fusion_omnimatrix'
+  | 'fusion_frostfire_disc'
+  | 'fusion_void_tempest'
+  | 'fusion_plague_flame'
+  | 'fusion_superconduct_orb'
+  | 'fusion_abyss_hive';
+
+export type RelicId =
+  | 'shield_nova'
+  | 'iron_bastion'
+  | 'blood_frenzy'
+  | 'elemental_overclock'
+  | 'pure_sigil'
+  | 'windrunner'
+  | 'spell_surge'
+  | 'greed_pact';
 
 export type WeaponId =
   | 'astral_bolt'
   | 'crimson_sanctum'
   | 'arcane_beam'
+  | 'void_well'
   | 'arrow_volley'
   | 'plague_flask'
   | 'reaper_scythe'
+  | 'plague_swarm'
   | 'earth_cleave'
   | 'hellfire_orbit'
   | 'inferno_meteor'
+  | 'dragon_breath'
   | 'frost_lance'
   | 'frost_nova'
   | 'blizzard_orb'
+  | 'glacial_shard'
   | 'thunder_judgement'
   | 'gale_tornado'
-  | 'chain_arc';
+  | 'chain_arc'
+  | 'tesla_orb';
 
 export type PassiveId =
   | 'blood_chalice'
@@ -73,11 +93,18 @@ export type EnemyType =
   | 'bomber'
   | 'shielder'
   | 'assassin'
+  | 'frost_mage'
+  | 'necromancer'
+  | 'void_blinker'
+  | 'butcher'
+  | 'broodmother'
   | 'boss_reaper'
   | 'boss_tyrant'
   | 'boss_vlad'
   | 'boss_abyss'
-  | 'boss_sargeras';
+  | 'boss_sargeras'
+  | 'boss_freya'
+  | 'boss_nzoth';
 
 export type PickupType =
   | 'xp_small'
@@ -98,11 +125,46 @@ export interface StageConfig {
   description: string;
   floorAsset: string;
   accent: string;
+  borderColor: string;
+  arenaHalfSize: number;
+  relics: [RelicId, RelicId];
   goldBonus: number;
   hpMult: number;
   damageMult: number;
   hazardsDesc: string;
   durationSec: number;
+}
+
+export interface RelicDef {
+  id: RelicId;
+  name: string;
+  icon: string;
+  color: string;
+  stageId: StageId;
+  buyCost: number;
+  shortTag: string;
+  desc: string;
+}
+
+export interface RelicShrine {
+  id: number;
+  relicId: RelicId;
+  x: number;
+  y: number;
+  collected: boolean;
+  alreadyUnlocked: boolean;
+  pulseOffset: number;
+}
+
+export interface VoidPortal {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  spawnTimer: number;
+  hitFlash: number;
+  dead?: boolean;
 }
 
 export interface DifficultyConfig {
@@ -233,6 +295,11 @@ export interface MetaUpgradeIdMap {
   reroll: number;
   banish: number;
   revival: number;
+  elemMastery: number;
+  startShield: number;
+  dmgReduction: number;
+  limitBreakPower: number;
+  relicSlot: number;
 }
 
 export interface SaveData {
@@ -242,6 +309,8 @@ export interface SaveData {
   runsCompleted: number;
   upgrades: MetaUpgradeIdMap;
   charStars: Record<CharacterId, number>;
+  unlockedRelics: RelicId[];
+  equippedRelics: RelicId[];
   bgmEnabled: boolean;
   sfxEnabled: boolean;
   shakeLevel: ShakeLevel;
@@ -294,6 +363,10 @@ export interface PlayerState {
   fusionCooldowns: Record<FusionId, number>;
   limitBreaks: Record<string, number>;
   passives: Record<PassiveId, number>;
+  activeRelics: RelicId[];
+  standStillTimer: number;
+  moveDistAccum: number;
+  shieldWasAboveZero: boolean;
   damageByWeapon: Record<string, number>;
 }
 
@@ -361,6 +434,12 @@ export interface Projectile {
   splitOnHit?: boolean;
   isTornado?: boolean;
   tornadoTick?: number;
+  isTeslaOrb?: boolean;
+  teslaTick?: number;
+  isSwarm?: boolean;
+  isFlameWave?: boolean;
+  isFrostSplinter?: boolean;
+  isDualFireLightning?: boolean;
   angle: number;
   spin?: number;
   trail: Array<{ x: number; y: number }>;
@@ -398,9 +477,18 @@ export interface ZoneEffect {
   life: number;
   maxLife: number;
   color: string;
-  kind: 'magma' | 'poison_pool' | 'star_circle' | 'boss_telegraph' | 'lava_geyser_warn' | 'lava_geyser_active';
+  kind:
+    | 'magma'
+    | 'poison_pool'
+    | 'star_circle'
+    | 'void_well'
+    | 'blizzard_zone'
+    | 'boss_telegraph'
+    | 'lava_geyser_warn'
+    | 'lava_geyser_active';
   weaponId?: string;
   detonated?: boolean;
+  pullStrength?: number;
 }
 
 export interface LightningBolt {
@@ -501,6 +589,9 @@ export interface GameHUDState {
     element: ElementType;
   }>;
   passives: Array<{ id: PassiveId; level: number; icon: string; name: string; color: string }>;
+  activeRelics: Array<{ id: RelicId; icon: string; name: string; color: string }>;
+  shrinesFound: number;
+  shrinesTotal: number;
   boss: { name: string; hp: number; maxHp: number; enraged?: boolean } | null;
   bannerText: string | null;
   fps: number;

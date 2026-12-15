@@ -713,6 +713,39 @@ button:disabled {
   gap: 4px;
 }
 
+.hud-relics-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.hud-shrine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(234, 179, 8, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef08a;
+}
+
+.hud-relic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(16, 12, 32, 0.92);
+  border: 1px solid var(--r-color, #fbbf24);
+  color: var(--r-color, #fef08a);
+}
+
 .hud-blessings-row {
   display: flex;
   align-items: center;
@@ -1110,9 +1143,14 @@ button:disabled {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.upgrade-cards.cols-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 @media (max-width: 920px) {
   .upgrade-cards,
-  .upgrade-cards.cols-4 {
+  .upgrade-cards.cols-4,
+  .upgrade-cards.cols-5 {
     grid-template-columns: repeat(2, 1fr);
   }
 }
@@ -1968,4 +2006,146 @@ button:disabled {
 
 .ws-check-pill:hover {
   border-color: rgba(251, 191, 36, 0.45);
+}
+
+/* ==================== RELIC VAULT MODAL (V5.0) ==================== */
+.relics-panel {
+  width: min(1020px, 100%);
+  text-align: left;
+}
+
+.relics-slot-info {
+  font-size: 12px;
+  color: #fde68a;
+  margin-top: 4px;
+}
+
+.relics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+
+@media (max-width: 780px) {
+  .relics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.relic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(22, 17, 36, 0.94), rgba(11, 9, 20, 0.98));
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-left: 4px solid var(--r-color, #fbbf24);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.relic-card.equipped {
+  border-color: var(--r-color, #fde047);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.25);
+  background: linear-gradient(180deg, rgba(42, 30, 58, 0.95), rgba(15, 11, 26, 0.98));
+}
+
+.relic-card.locked {
+  opacity: 0.88;
+}
+
+.relic-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.relic-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(9, 8, 16, 0.9);
+  border: 2px solid var(--r-color, #fbbf24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.relic-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.relic-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.relic-eq-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eab308, #f97316);
+  color: #160c03;
+}
+
+.relic-stage-tag {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.relic-desc {
+  font-size: 12.5px;
+  color: #d7cfe3;
+  line-height: 1.5;
+  flex: 1;
+}
+
+.relic-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-relic-equip,
+.btn-relic-buy {
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.btn-relic-equip {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid #38bdf8;
+  color: #e0f2fe;
+}
+
+.btn-relic-equip.active {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+.btn-relic-buy {
+  background: linear-gradient(135deg, #fde047, #ea580c);
+  border: 1px solid #fef08a;
+  color: #160c03;
+}
+
+.btn-relic-buy:disabled,
+.btn-relic-equip:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #94a3b8;
 }

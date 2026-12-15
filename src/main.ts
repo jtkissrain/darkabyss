@@ -7,6 +7,7 @@ import {
   ALL_ELEMENT_IDS,
   ALL_FUSION_IDS,
   ALL_PASSIVE_IDS,
+  ALL_RELIC_IDS,
   ALL_STAGE_IDS,
   ALL_WEAPON_IDS,
   CHAR_STAR_COSTS,
@@ -17,6 +18,7 @@ import {
   FUSIONS,
   META_UPGRADES,
   PASSIVES,
+  RELICS,
   STAGES,
   WEAPONS,
 } from './game/data';
@@ -30,6 +32,7 @@ import {
   FxLevel,
   GameHUDState,
   QualityMode,
+  RelicId,
   SaveData,
   ShakeLevel,
   StageId,
@@ -80,6 +83,7 @@ class GameApp {
   private lastWeaponsKey = '';
   private lastPassivesKey = '';
   private lastElementsKey = '';
+  private lastRelicsKey = '';
   private workshopInstance: { open: () => void } | null = null;
 
   private menuScreen = document.getElementById('menu-screen')!;
@@ -91,6 +95,7 @@ class GameApp {
   private chestModal = document.getElementById('chest-modal')!;
   private pauseModal = document.getElementById('pause-modal')!;
   private altarModal = document.getElementById('altar-modal')!;
+  private relicsModal = document.getElementById('relics-modal')!;
   private codexModal = document.getElementById('codex-modal')!;
   private summaryModal = document.getElementById('summary-modal')!;
   private ultCutIn = document.getElementById('ult-cutin')!;
@@ -106,6 +111,14 @@ class GameApp {
       onChestOpened: (title, desc, icon, bonusGold, color, isMaxedChest) =>
         this.showChestModal(title, desc, icon, bonusGold, color, isMaxedChest),
       onUltimateCutIn: (charId, ultName, quote) => this.showUltCutIn(charId, ultName, quote),
+      onRelicUnlocked: (relicId: RelicId) => {
+        if (!this.save.unlockedRelics.includes(relicId)) {
+          this.save.unlockedRelics.push(relicId);
+          writeSave(this.save);
+          this.engine.updateSaveData(this.save);
+          this.updateMenuMeta();
+        }
+      },
       onGameOver: (summary) => this.showSummary(summary),
     });
 
@@ -190,6 +203,19 @@ class GameApp {
       this.sound.unlock();
       this.sound.playClick();
       this.startRun();
+    });
+
+    document.getElementById('btn-open-relics')!.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this.renderRelicVault();
+      this.relicsModal.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-close-relics')!.addEventListener('click', () => {
+      this.sound.playClick();
+      this.relicsModal.classList.add('hidden');
+      this.updateMenuMeta();
     });
 
     document.getElementById('btn-open-altar')!.addEventListener('click', () => {
@@ -442,11 +468,20 @@ class GameApp {
         if (e.code === 'Escape') document.getElementById('btn-close-codex')!.click();
         return;
       }
+      if (!this.relicsModal.classList.contains('hidden')) {
+        if (e.code === 'Escape') document.getElementById('btn-close-relics')!.click();
+        return;
+      }
+      if (!this.altarModal.classList.contains('hidden')) {
+        if (e.code === 'Escape') document.getElementById('btn-close-altar')!.click();
+        return;
+      }
       if (!this.levelupModal.classList.contains('hidden')) {
         if (e.key === '1' && this.activeChoices[0]) this.handleUpgradeCardClick(0);
         if (e.key === '2' && this.activeChoices[1]) this.handleUpgradeCardClick(1);
         if (e.key === '3' && this.activeChoices[2]) this.handleUpgradeCardClick(2);
         if (e.key === '4' && this.activeChoices[3]) this.handleUpgradeCardClick(3);
+        if (e.key === '5' && this.activeChoices[4]) this.handleUpgradeCardClick(4);
         return;
       }
       if (!this.chestModal.classList.contains('hidden')) {
@@ -494,10 +529,96 @@ class GameApp {
     document.getElementById('btn-pause-autochest')!.textContent = `♛ 满级宝箱自动吸收：${this.save.autoMaxChest ? '开' : '关'}`;
   }
 
+  private getMaxRelicSlots(): number {
+    return 2 + (this.save.upgrades.relicSlot ? 1 : 0);
+  }
+
   private updateMenuMeta(): void {
     document.getElementById('menu-gold')!.textContent = `${this.save.gold}`;
     document.getElementById('menu-total-kills')!.textContent = `${this.save.totalKills}`;
     document.getElementById('menu-best-time')!.textContent = formatTime(this.save.bestTime);
+    const maxSlots = this.getMaxRelicSlots();
+    if (this.save.equippedRelics.length > maxSlots) {
+      this.save.equippedRelics = this.save.equippedRelics.slice(0, maxSlots);
+      writeSave(this.save);
+    }
+    const relicCountEl = document.getElementById('menu-relic-count');
+    if (relicCountEl) {
+      relicCountEl.textContent = `${this.save.equippedRelics.length}/${maxSlots}`;
+    }
+  }
+
+  private renderRelicVault(): void {
+    const maxSlots = this.getMaxRelicSlots();
+    document.getElementById('relics-gold')!.textContent = `${this.save.gold}`;
+    document.getElementById('relics-slot-info')!.textContent =
+      `已装备 ${this.save.equippedRelics.length} / ${maxSlots} 件出战遗物（${
+        maxSlots < 3 ? '前往暗黑祭坛解锁「圣物契约」可扩至 3 格 · ' : ''
+      }4 张地图各藏 2 座祭坛探索可免费解锁，也可直接用金币提前购买）`;
+
+    const grid = document.getElementById('relics-grid')!;
+    grid.innerHTML = '';
+
+    ALL_RELIC_IDS.forEach((rid) => {
+      const r = RELICS[rid];
+      const unlocked = this.save.unlockedRelics.includes(rid);
+      const equipped = this.save.equippedRelics.includes(rid);
+      const canBuy = !unlocked && this.save.gold >= r.buyCost;
+      const canEquip = unlocked && !equipped && this.save.equippedRelics.length < maxSlots;
+      const stageName = STAGES[r.stageId].name;
+
+      const card = document.createElement('div');
+      card.className = `relic-card ${equipped ? 'equipped' : unlocked ? 'unlocked' : 'locked'}`;
+      card.style.setProperty('--r-color', r.color);
+      card.innerHTML = `
+        <div class="relic-head">
+          <div class="relic-icon-badge">${r.icon}</div>
+          <div class="relic-meta">
+            <div class="relic-name">${r.name} ${equipped ? '<span class="relic-eq-tag">✦ 出战中</span>' : ''}</div>
+            <div class="relic-stage-tag">🗺 探索归属：${stageName}</div>
+          </div>
+        </div>
+        <p class="relic-desc">${r.desc}</p>
+        <div class="relic-actions">
+          ${
+            unlocked
+              ? `<button class="btn-relic-equip ${equipped ? 'active' : ''}" ${!equipped && !canEquip ? 'disabled' : ''}>
+                  ${equipped ? '卸下遗物' : canEquip ? '装备出战' : `槽位已满 (${this.save.equippedRelics.length}/${maxSlots})`}
+                 </button>`
+              : `<button class="btn-relic-buy" ${canBuy ? '' : 'disabled'}>♛ ${r.buyCost} 金币提前解锁</button>`
+          }
+        </div>
+      `;
+
+      const btn = card.querySelector('button')!;
+      btn.addEventListener('click', () => {
+        if (unlocked) {
+          this.sound.playClick();
+          if (equipped) {
+            this.save.equippedRelics = this.save.equippedRelics.filter((x) => x !== rid);
+          } else if (this.save.equippedRelics.length < maxSlots) {
+            this.save.equippedRelics.push(rid);
+          }
+          writeSave(this.save);
+          this.engine.updateSaveData(this.save);
+          this.updateMenuMeta();
+          this.renderRelicVault();
+        } else if (canBuy) {
+          this.sound.playLevelUp();
+          this.save.gold -= r.buyCost;
+          this.save.unlockedRelics.push(rid);
+          if (this.save.equippedRelics.length < maxSlots) {
+            this.save.equippedRelics.push(rid);
+          }
+          writeSave(this.save);
+          this.engine.updateSaveData(this.save);
+          this.updateMenuMeta();
+          this.renderRelicVault();
+        }
+      });
+
+      grid.appendChild(card);
+    });
   }
 
   private renderStages(): void {
@@ -638,7 +759,7 @@ class GameApp {
         .join(' / ');
       return `
         <div class="codex-reaction-card" style="--rx-color:${el.color}">
-          <div class="codex-rx-name">${el.icon} ${el.name}系 (3把)</div>
+          <div class="codex-rx-name">${el.icon} ${el.name}系 (4把)</div>
           <div class="codex-rx-combo">${weps}</div>
           <div class="codex-rx-desc">${el.res2Desc}<br/>${el.res3Desc}</div>
         </div>`;
@@ -660,7 +781,7 @@ class GameApp {
       const w1 = WEAPONS[f.ingredients[0]];
       const w2 = WEAPONS[f.ingredients[1]];
       return `
-        <div class="codex-recipe-row" style="border-color:${f.color}66">
+        <div class="codex-recipe-row" style="border-color:${f.color}66" title="${f.shortDesc}">
           <div class="codex-recipe-left">
             <span style="color:${w1.color};font-weight:700">★ ${w1.evolvedName}</span>
             <span>+</span>
@@ -672,39 +793,43 @@ class GameApp {
     }).join('');
 
     const recWrap = document.getElementById('codex-recipes')!;
-    recWrap.innerHTML = ALL_PASSIVE_IDS.flatMap((pid) => {
-      const p = PASSIVES[pid];
-      return ALL_WEAPON_IDS.filter((wid) => WEAPONS[wid].synergyPassive === pid).map((wid) => {
-        const w = WEAPONS[wid];
-        const el = ELEMENTS[w.element];
-        return `
-          <div class="codex-recipe-row">
-            <div class="codex-recipe-left">
-              <span style="color:${el.color};font-weight:700">[${el.icon}${el.name}] ${w.icon} ${w.name} Lv.5</span>
-              <span>+</span>
-              <span style="color:${p.color};font-weight:700">${p.icon} ${p.name}</span>
-            </div>
-            <div class="codex-recipe-result">➔ ★ ${w.evolvedName}</div>
+    recWrap.innerHTML = ALL_WEAPON_IDS.map((wid) => {
+      const w = WEAPONS[wid];
+      const el = ELEMENTS[w.element];
+      return `
+        <div class="codex-recipe-row">
+          <div class="codex-recipe-left">
+            <span style="color:${el.color};font-weight:700">[${el.icon}${el.name}] ${w.icon} ${w.name} Lv.5</span>
+            <span style="color:#94a3b8;font-size:11px">（无需被动直进）</span>
           </div>
-        `;
-      });
+          <div class="codex-recipe-result">➔ ★ ${w.evolvedName}</div>
+        </div>
+      `;
     }).join('');
 
     const extraWrap = document.getElementById('codex-extra-passives')!;
-    extraWrap.innerHTML = ALL_PASSIVE_IDS.filter(
-      (pid) => PASSIVES[pid].category === 'defense' || PASSIVES[pid].category === 'mechanic'
-    )
-      .map((pid) => {
-        const p = PASSIVES[pid];
-        return `
-          <div class="codex-reaction-card" style="--rx-color:${p.color}">
-            <div class="codex-rx-name">${p.icon} ${p.name}</div>
-            <div class="codex-rx-combo">${p.perLevelDesc}</div>
-            <div class="codex-rx-desc">${p.shortDesc}</div>
-          </div>
-        `;
-      })
-      .join('');
+    extraWrap.innerHTML = ALL_PASSIVE_IDS.map((pid) => {
+      const p = PASSIVES[pid];
+      return `
+        <div class="codex-reaction-card" style="--rx-color:${p.color}">
+          <div class="codex-rx-name">${p.icon} ${p.name}</div>
+          <div class="codex-rx-combo">${p.perLevelDesc}</div>
+          <div class="codex-rx-desc">${p.shortDesc}</div>
+        </div>
+      `;
+    }).join('');
+
+    const relicWrap = document.getElementById('codex-relics')!;
+    relicWrap.innerHTML = ALL_RELIC_IDS.map((rid) => {
+      const r = RELICS[rid];
+      return `
+        <div class="codex-reaction-card" style="--rx-color:${r.color}">
+          <div class="codex-rx-name">${r.icon} ${r.name}</div>
+          <div class="codex-rx-combo">地图祭坛：${STAGES[r.stageId].name} · 商店提前解锁 ♛${r.buyCost}</div>
+          <div class="codex-rx-desc">${r.desc}</div>
+        </div>
+      `;
+    }).join('');
   }
 
   private renderAltar(): void {
@@ -760,6 +885,7 @@ class GameApp {
 
     this.menuScreen.classList.add('hidden');
     this.altarModal.classList.add('hidden');
+    this.relicsModal.classList.add('hidden');
     this.codexModal.classList.add('hidden');
     this.summaryModal.classList.add('hidden');
     this.pauseModal.classList.add('hidden');
@@ -770,6 +896,7 @@ class GameApp {
     this.lastWeaponsKey = '';
     this.lastPassivesKey = '';
     this.lastElementsKey = '';
+    this.lastRelicsKey = '';
     this.engine.updateSaveData(this.save);
     this.engine.startRun(this.selectedChar, this.selectedStage, this.selectedDiff);
   }
@@ -824,6 +951,21 @@ class GameApp {
     document.getElementById('hud-gold')!.textContent = `${hud.gold}`;
     document.getElementById('hud-fps')!.textContent = `${hud.fps} FPS`;
     document.getElementById('btn-aim-toggle')!.textContent = hud.autoAim ? '自动瞄准' : '鼠标瞄准';
+
+    // Active Relics & In-Map Relic Shrine Progress
+    const rKey = `${hud.shrinesFound}/${hud.shrinesTotal}|${hud.activeRelics.map((r) => r.id).join(',')}`;
+    if (rKey !== this.lastRelicsKey) {
+      this.lastRelicsKey = rKey;
+      const rWrap = document.getElementById('hud-relics')!;
+      const shrinePill = `<span class="hud-shrine-pill" title="本关地图隐藏的远古遗物祭坛（沿边缘箭头探索）">🏛 祭坛 ${hud.shrinesFound}/${hud.shrinesTotal}</span>`;
+      const relicPills = hud.activeRelics
+        .map(
+          (r) =>
+            `<span class="hud-relic-pill" style="--r-color:${r.color}" title="${RELICS[r.id].desc}">${r.icon}${r.name}</span>`
+        )
+        .join('');
+      rWrap.innerHTML = shrinePill + relicPills;
+    }
 
     // Affinity + Active Same-Element Resonance Pills!
     const elKey =
@@ -939,7 +1081,7 @@ class GameApp {
   ): void {
     this.activeChoices = choices;
     const container = document.getElementById('upgrade-cards')!;
-    container.className = `upgrade-cards ${choices.length === 4 ? 'cols-4' : ''}`;
+    container.className = `upgrade-cards ${choices.length >= 5 ? 'cols-5' : choices.length === 4 ? 'cols-4' : ''}`;
     container.innerHTML = '';
 
     choices.forEach((c, idx) => {
@@ -1085,6 +1227,8 @@ class GameApp {
       res_fire_boom: '🔥 同系共鸣 · 烈焰自爆',
       lava_geyser: '🌋 熔岩地裂喷发',
       thorn_mail: '🌵 荆棘魔甲反震',
+      relic_shield_nova: '💠 遗物 · 秘法过载爆发',
+      relic_iron_bastion: '🛡 遗物 · 铁壁震荡反击',
       bomb: '☄ 暗焰清屏爆破',
     };
     const barsEl = document.getElementById('sum-damage-bars')!;

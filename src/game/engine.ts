@@ -11,6 +11,7 @@ import {
   ENEMY_BASE_STATS,
   FUSIONS,
   PASSIVES,
+  RELICS,
   STAGES,
   WEAPONS,
 } from './data';
@@ -37,11 +38,14 @@ import {
   Projectile,
   QualityMode,
   ReactionId,
+  RelicId,
+  RelicShrine,
   SaveData,
   ShakeLevel,
   SlashEffect,
   StageId,
   UpgradeChoice,
+  VoidPortal,
   WeaponId,
   ZoneEffect,
 } from './types';
@@ -76,6 +80,7 @@ export interface EngineCallbacks {
     isMaxedChest: boolean
   ) => void;
   onUltimateCutIn: (charId: CharacterId, ultName: string, quote: string) => void;
+  onRelicUnlocked?: (relicId: RelicId) => void;
   onGameOver: (summary: RunSummary) => void;
 }
 
@@ -122,6 +127,8 @@ export class GameEngine {
   private texts: FloatingText[] = [];
   private pickups: Pickup[] = [];
   private braziers: Brazier[] = [];
+  private relicShrines: RelicShrine[] = [];
+  private voidPortals: VoidPortal[] = [];
 
   private orbitAngle = 0;
   private orbitHitCooldown = new Map<number, number>();
@@ -133,6 +140,8 @@ export class GameEngine {
   private sanctumPulse = 0;
   private lastRingBurstTime = 0;
   private thornCooldown = 0;
+  private bastionPulseTimer = 0;
+  private shieldNovaCooldown = 0;
   private siphonTimer = 14;
   private chainDepth = 0;
 
@@ -315,13 +324,24 @@ export class GameEngine {
     const meta = this.saveData.upgrades;
     const stars = this.saveData.charStars[charId] || 0;
 
+    const activeRelics: RelicId[] = [...(this.saveData.equippedRelics || [])];
+    const hasBloodFrenzy = activeRelics.includes('blood_frenzy');
+    const hasShieldNova = activeRelics.includes('shield_nova');
+
     let maxHp = Math.round(cfg.stats.maxHp + meta.maxHp * 22);
     if (charId === 'huanghongjia') {
       if (stars >= 1) maxHp += 35;
       if (stars >= 5) maxHp += 50;
     }
+    if (hasBloodFrenzy) {
+      maxHp = Math.round(maxHp * 1.6);
+    }
 
-    const maxShield = charId === 'jiatao' ? 28 + stars * 8 + (stars >= 1 ? 20 : 0) : 0;
+    let maxShield =
+      (charId === 'jiatao' ? 28 + stars * 8 + (stars >= 1 ? 20 : 0) : 0) +
+      (meta.startShield || 0) * 12 +
+      (hasShieldNova ? 35 : 0);
+    if (hasBloodFrenzy) maxShield = 0;
 
     const weapons = {} as Record<WeaponId, number>;
     const weaponCooldowns = {} as Record<WeaponId, number>;
@@ -383,6 +403,10 @@ export class GameEngine {
       fusionCooldowns,
       limitBreaks: {},
       passives,
+      activeRelics,
+      standStillTimer: 0,
+      moveDistAccum: 0,
+      shieldWasAboveZero: maxShield > 0,
       damageByWeapon: {},
     };
 
@@ -401,14 +425,36 @@ export class GameEngine {
     this.texts = [];
     this.pickups = [];
     this.braziers = [];
+    this.relicShrines = [];
+    this.voidPortals = [];
     this.orbitHitCooldown.clear();
     this.ramHitCooldown.clear();
     this.beamAngle = 0;
     this.trackedBeamAngle = 0;
     this.beamTickTimer = 0;
     this.thornCooldown = 0;
+    this.bastionPulseTimer = 0;
+    this.shieldNovaCooldown = 0;
     this.siphonTimer = 14;
     this.chainDepth = 0;
+
+    // Spawn the 2 stage-specific Relic Shrines in opposite exploration quadrants!
+    const baseAngle = Math.random() * Math.PI * 2;
+    const arenaLimit = stage.arenaHalfSize - 240;
+    stage.relics.forEach((rid, idx) => {
+      const a = baseAngle + idx * Math.PI + (Math.random() - 0.5) * 0.7;
+      const dist = Math.min(arenaLimit, 820 + Math.random() * 340);
+      const unlocked = (this.saveData.unlockedRelics || []).includes(rid);
+      this.relicShrines.push({
+        id: this.nextId++,
+        relicId: rid,
+        x: Math.max(-arenaLimit, Math.min(arenaLimit, Math.cos(a) * dist)),
+        y: Math.max(-arenaLimit, Math.min(arenaLimit, Math.sin(a) * dist)),
+        collected: false,
+        alreadyUnlocked: unlocked,
+        pulseOffset: idx * 2.1,
+      });
+    });
     this.spawnTimer = 0.12;
     this.brazierTimer = 2;
     this.eventTimer = 46;
@@ -634,11 +680,34 @@ export class GameEngine {
     }
   }
 
+  private hasRelic(id: RelicId): boolean {
+    return this.player.activeRelics.includes(id);
+  }
+
+  private isPureSingleElement(): ElementType | null {
+    const ec = this.frameElementCounts;
+    let found: ElementType | null = null;
+    for (let i = 0; i < ALL_ELEMENT_IDS.length; i++) {
+      const el = ALL_ELEMENT_IDS[i];
+      if (ec[el] > 0) {
+        if (found !== null) return null;
+        found = el;
+      }
+    }
+    return found;
+  }
+
+  private getLimitBreakPowerMult(): number {
+    return 1 + (this.saveData.upgrades.limitBreakPower || 0) * 0.2;
+  }
+
   private getWeaponDamageScale(id: string): number {
     const combat = getGameConfig().combat;
     const perWeapon = (combat.weaponDamageMults as Record<string, number | undefined>)[id] ?? 1;
     const lbRank = this.player.limitBreaks[id] || 0;
-    return combat.globalWeaponDamageMult * perWeapon * (1 + lbRank * 0.06);
+    const lbBonus = lbRank * 0.06 * this.getLimitBreakPowerMult();
+    const overclockPenalty = this.hasRelic('elemental_overclock') ? 0.75 : 1;
+    return combat.globalWeaponDamageMult * overclockPenalty * perWeapon * (1 + lbBonus);
   }
 
   private getTotalLimitBreaks(): number {
@@ -671,6 +740,17 @@ export class GameEngine {
       if (stars >= 2) bonus += 0.1;
       const missingHpRatio = Math.max(0, 1 - this.player.hp / Math.max(1, this.player.maxHp));
       bonus += missingHpRatio * 0.48 + (this.player.huangRage / 100) * 0.24;
+    }
+
+    // Relic: Blood Frenzy (+1.2% damage per 1% missing HP!)
+    if (this.hasRelic('blood_frenzy')) {
+      const missingHpRatio = Math.max(0, 1 - this.player.hp / Math.max(1, this.player.maxHp));
+      bonus += missingHpRatio * 1.2;
+    }
+
+    // Relic: Pure Sigil (+75% damage when only equipping 1 element!)
+    if (this.hasRelic('pure_sigil') && element && this.isPureSingleElement() === element) {
+      bonus += 0.75;
     }
 
     // Hero Elemental Affinity (+25% damage for affinity element + 10% at 1★!)
@@ -718,8 +798,10 @@ export class GameEngine {
     }
     if (this.player.charId === 'wangping' && this.player.wangpingFrenzyTimer > 0) reduction += 0.28;
     if (this.player.charId === 'huanghongjia' && this.isHuangBerserk()) reduction += 0.24;
+    if (this.hasRelic('spell_surge')) reduction += 0.22;
+    if (this.hasRelic('pure_sigil') && element && this.isPureSingleElement() === element) reduction += 0.22;
 
-    return Math.max(0.28, cfg.stats.cooldown * (1 - Math.min(0.7, reduction)));
+    return Math.max(0.24, cfg.stats.cooldown * (1 - Math.min(0.76, reduction)));
   }
 
   private getUltChargeSpeed(): number {
@@ -738,8 +820,10 @@ export class GameEngine {
       1 +
       this.player.passives.astral_prism * 0.14 +
       this.player.passives.gale_emblem * 0.1 +
-      this.getTotalLimitBreaks() * 0.015 +
+      this.getTotalLimitBreaks() * 0.015 * this.getLimitBreakPowerMult() +
       meta.area * 0.06;
+    if (this.hasRelic('spell_surge')) mult += 0.22;
+    if (this.hasRelic('pure_sigil') && this.isPureSingleElement() !== null) mult += 0.2;
     if (ec.arcane >= 3) mult += 0.28;
     else if (ec.arcane >= 2) mult += 0.14;
     if (this.player.charId === 'jiatao' && stars >= 2) mult += 0.1;
@@ -764,7 +848,8 @@ export class GameEngine {
       if (stars >= 1) chance += 0.05;
       if (this.player.wangpingFrenzyTimer > 0) chance += 0.25;
     }
-    return Math.min(0.95, chance);
+    if (this.hasRelic('spell_surge')) chance -= 0.2;
+    return Math.max(0.02, Math.min(0.95, chance));
   }
 
   private getCritMult(): number {
@@ -785,6 +870,7 @@ export class GameEngine {
       cfg.stats.armor +
       this.player.passives.titan_heart * 1 +
       this.player.passives.mithril_plate * 2 +
+      (this.hasRelic('iron_bastion') ? 6 : 0) +
       this.saveData.upgrades.armor +
       (this.player.charId === 'huanghongjia' && stars >= 1 ? 2 : 0)
     );
@@ -815,6 +901,8 @@ export class GameEngine {
     if (this.player.wangpingFrenzyTimer > 0) speed *= 1.18;
     if (this.player.ultActiveTimer > 0 && this.player.charId === 'wangping') speed *= 1.24;
     if (this.isHuangBerserk()) speed *= 1.12;
+    if (this.hasRelic('iron_bastion')) speed *= 0.85;
+    if (this.hasRelic('windrunner')) speed *= 1.15;
     return speed;
   }
 
@@ -831,6 +919,7 @@ export class GameEngine {
     return (
       econ.goldGainMult *
       (1 + this.saveData.upgrades.greed * 0.1) *
+      (this.hasRelic('greed_pact') ? 1.55 : 1) *
       STAGES[this.stageId].goldBonus *
       DIFFICULTIES[this.difficultyId].goldMult
     );
@@ -906,8 +995,9 @@ export class GameEngine {
     if (this.huangShockwaveCooldown > 0) this.huangShockwaveCooldown -= dt;
     if (this.eliteChestCooldown > 0) this.eliteChestCooldown -= dt;
     if (this.thornCooldown > 0) this.thornCooldown -= dt;
+    if (this.shieldNovaCooldown > 0) this.shieldNovaCooldown -= dt;
 
-    // Soul Siphon passive: periodic automatic full-map XP & gold magnet!
+    // Soul Siphon passive: periodic automatic full-map XP, Gold & Chest magnet (NEVER pulls meat!)
     const siphonLv = this.player.passives.soul_siphon;
     if (siphonLv > 0) {
       this.siphonTimer -= dt;
@@ -917,7 +1007,7 @@ export class GameEngine {
         this.addFloatingText(this.player.x, this.player.y - 40, '🧲 灵魂虹吸！', '#c4b5fd', 15, true, true);
         for (let pi = 0; pi < this.pickups.length; pi++) {
           const pk = this.pickups[pi];
-          if (pk.type.startsWith('xp_') || pk.type === 'gold') pk.magnetized = true;
+          if (pk.type.startsWith('xp_') || pk.type === 'gold' || pk.type === 'chest') pk.magnetized = true;
         }
       }
     }
@@ -927,6 +1017,7 @@ export class GameEngine {
 
     this.updatePlayerMovement(dt);
     this.updateHeroMechanics(dt);
+    this.updateRelicMechanics(dt);
     this.updateUltimates(dt);
     this.updateWeapons(dt);
     this.updateFusions(dt);
@@ -965,7 +1056,21 @@ export class GameEngine {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ix += 1;
 
     const len = Math.hypot(ix, iy);
-    const speed = this.getMoveSpeed();
+    let speed = this.getMoveSpeed();
+    // Stage 3 Blizzard Zone mild player chill
+    if (this.stageId === 'frost_sanctum') {
+      for (let zi = 0; zi < this.zones.length; zi++) {
+        const z = this.zones[zi];
+        if (z.kind === 'blizzard_zone') {
+          const dx = this.player.x - z.x;
+          const dy = this.player.y - z.y;
+          if (dx * dx + dy * dy <= z.radius * z.radius) {
+            speed *= 0.82;
+            break;
+          }
+        }
+      }
+    }
     if (len > 0) {
       ix /= len;
       iy /= len;
@@ -977,8 +1082,12 @@ export class GameEngine {
       this.player.vy *= Math.max(0, 1 - dt * 14);
     }
 
-    this.player.x += this.player.vx * dt;
-    this.player.y += this.player.vy * dt;
+    const prevX = this.player.x;
+    const prevY = this.player.y;
+    const bound = STAGES[this.stageId].arenaHalfSize - 30;
+    this.player.x = Math.max(-bound, Math.min(bound, this.player.x + this.player.vx * dt));
+    this.player.y = Math.max(-bound, Math.min(bound, this.player.y + this.player.vy * dt));
+    this.player.moveDistAccum += Math.hypot(this.player.x - prevX, this.player.y - prevY);
 
     if (this.autoAim) {
       const nearest = this.findNearestEnemy(this.player.x, this.player.y, 760);
@@ -1009,16 +1118,21 @@ export class GameEngine {
   private updateHeroMechanics(dt: number): void {
     const stars = this.getStars();
 
-    // Magic Shield regen for Jia Tao AND any hero with Void Barrier passive!
+    // Magic Shield regen for Jia Tao, Start Shield altar, Shield Nova relic & Void Barrier passive!
     if (this.player.maxShield > 0) {
+      const wasFull = this.player.shield >= this.player.maxShield - 0.5;
       if (this.player.shieldRegenDelay > 0) {
         this.player.shieldRegenDelay -= dt;
       } else if (this.player.shield < this.player.maxShield) {
         const vbLv = this.player.passives.void_barrier;
-        const baseRate = this.player.charId === 'jiatao' ? (stars >= 5 ? 9 : 5.5) : 3.5;
+        const baseRate = this.player.charId === 'jiatao' ? (stars >= 5 ? 9 : 5.5) : 4.2;
         const rate = baseRate + vbLv * 2.6;
         this.player.shield = Math.min(this.player.maxShield, this.player.shield + rate * dt);
+        if (!wasFull && this.player.shield >= this.player.maxShield - 0.5 && this.hasRelic('shield_nova')) {
+          this.triggerShieldNova('🛡 晶盾满溢核爆！');
+        }
       }
+      if (this.player.shield > 0) this.player.shieldWasAboveZero = true;
     }
 
     if (this.player.charId === 'wangping') {
@@ -1050,6 +1164,153 @@ export class GameEngine {
             this.ramHitCooldown.set(e.id, 0.45);
             this.damageEnemy(e, ramDmg, 'huang_ram', 400, 'fire');
           }
+        });
+      }
+    }
+  }
+
+  private triggerShieldNova(label: string): void {
+    if (this.shieldNovaCooldown > 0) return;
+    this.shieldNovaCooldown = 1.4;
+    const r = 265 * this.getAreaMult();
+    const dmg = (90 + this.player.level * 14) * this.getMight('arcane');
+    this.sound.playExplosion();
+    this.slashes.push({
+      x: this.player.x,
+      y: this.player.y,
+      angle: 0,
+      arc: Math.PI * 2,
+      radius: r,
+      life: 0.34,
+      maxLife: 0.34,
+      color: '#38bdf8',
+      glowColor: '#e0f2fe',
+      is360: true,
+    });
+    this.spawnRingBurst(this.player.x, this.player.y, '#38bdf8', r, 14);
+    this.addFloatingText(this.player.x, this.player.y - 46, label, '#7dd3fc', 18, true, true);
+    this.forEachEnemyNear(this.player.x, this.player.y, r, (e) => {
+      const dx = e.x - this.player.x;
+      const dy = e.y - this.player.y;
+      const lim = r + e.radius;
+      if (dx * dx + dy * dy <= lim * lim) {
+        this.damageEnemy(e, dmg, 'relic_shield_nova', 240, 'arcane');
+      }
+    });
+  }
+
+  private updateRelicMechanics(dt: number): void {
+    // 1. Check In-Map Relic Shrine Discovery!
+    for (let i = 0; i < this.relicShrines.length; i++) {
+      const sh = this.relicShrines[i];
+      if (sh.collected) continue;
+      const dx = this.player.x - sh.x;
+      const dy = this.player.y - sh.y;
+      if (dx * dx + dy * dy <= 52 * 52) {
+        sh.collected = true;
+        const rdef = RELICS[sh.relicId];
+        this.sound.playChest();
+        this.spawnRingBurst(sh.x, sh.y, rdef.color, 180, 18);
+        if (!sh.alreadyUnlocked) {
+          this.callbacks.onRelicUnlocked?.(sh.relicId);
+        }
+        if (!this.player.activeRelics.includes(sh.relicId)) {
+          this.player.activeRelics.push(sh.relicId);
+          // Apply immediate passive stat effects of the newly acquired relic!
+          if (sh.relicId === 'shield_nova' && !this.hasRelic('blood_frenzy')) {
+            this.player.maxShield += 35;
+            this.player.shield = Math.min(this.player.maxShield, this.player.shield + 35);
+          } else if (sh.relicId === 'blood_frenzy') {
+            this.player.maxShield = 0;
+            this.player.shield = 0;
+            const addHp = Math.round(this.player.maxHp * 0.6);
+            this.player.maxHp += addHp;
+            this.player.hp += addHp;
+          }
+          this.showBanner(
+            sh.alreadyUnlocked
+              ? `🏛 激活地图遗物：${rdef.icon} ${rdef.name}（本局即刻生效！）`
+              : `🏛 发现远古遗物：${rdef.icon} ${rdef.name}！（已永久收录至遗物库！）`,
+            4.2
+          );
+          this.addFloatingText(sh.x, sh.y - 36, `🏛 ${rdef.name}`, rdef.color, 18, true, true);
+        } else {
+          // Already equipped -> reward with bonus treasure burst!
+          this.spawnPickup('chest', sh.x, sh.y, 1);
+          for (let k = 0; k < 5; k++) {
+            const a = (k * Math.PI * 2) / 5;
+            this.spawnPickup('xp_epic', sh.x + Math.cos(a) * 32, sh.y + Math.sin(a) * 32, 24);
+          }
+          this.showBanner(`🏛 远古遗物共鸣：赐予鎏金秘宝与大量灵石！`, 3.4);
+        }
+      }
+    }
+
+    // 2. Relic: Iron Bastion (stand still >= 0.7s -> periodic thorn bastion pulse!)
+    if (this.hasRelic('iron_bastion')) {
+      const spd = Math.hypot(this.player.vx, this.player.vy);
+      if (spd < 28) {
+        this.player.standStillTimer += dt;
+        if (this.player.standStillTimer >= 0.7) {
+          this.bastionPulseTimer -= dt;
+          if (this.bastionPulseTimer <= 0) {
+            this.bastionPulseTimer = 0.95;
+            const r = 215 * this.getAreaMult();
+            const dmg = (65 + this.player.level * 9) * this.getMight('fire');
+            this.slashes.push({
+              x: this.player.x,
+              y: this.player.y,
+              angle: 0,
+              arc: Math.PI * 2,
+              radius: r,
+              life: 0.26,
+              maxLife: 0.26,
+              color: '#f59e0b',
+              glowColor: '#fef08a',
+              is360: true,
+            });
+            this.forEachEnemyNear(this.player.x, this.player.y, r, (e) => {
+              const dx = e.x - this.player.x;
+              const dy = e.y - this.player.y;
+              const lim = r + e.radius;
+              if (dx * dx + dy * dy <= lim * lim) {
+                this.damageEnemy(e, dmg, 'relic_iron_bastion', 210, 'fire');
+              }
+            });
+          }
+        }
+      } else {
+        this.player.standStillTimer = 0;
+        this.bastionPulseTimer = 0.25;
+      }
+    }
+
+    // 3. Relic: Windrunner (every 260px moved -> fire 6 elemental homing arrows!)
+    if (this.hasRelic('windrunner') && this.player.moveDistAccum >= 260) {
+      this.player.moveDistAccum -= 260;
+      const elems: ElementType[] = ['fire', 'ice', 'lightning', 'poison', 'arcane'];
+      const elem = elems[Math.floor(Math.random() * elems.length)];
+      const elInfo = ELEMENTS[elem];
+      const dmg = (36 + this.player.level * 4.5) * this.getMight(elem);
+      this.sound.playArrowVolley();
+      for (let i = 0; i < 6; i++) {
+        const a = this.player.aimAngle + (i * Math.PI * 2) / 6;
+        this.spawnProjectile({
+          weaponId: 'arrow_volley',
+          x: this.player.x,
+          y: this.player.y,
+          vx: Math.cos(a) * 720,
+          vy: Math.sin(a) * 720,
+          radius: 8.5,
+          damage: dmg,
+          pierce: 2,
+          life: 0.85,
+          color: elInfo.color,
+          glowColor: elInfo.glowColor,
+          element: elem,
+          homing: true,
+          homingStrength: 7,
+          angle: a,
         });
       }
     }
@@ -2047,6 +2308,203 @@ export class GameEngine {
         }
       }
     }
+
+    // 16. NEW! Void Well / 虚空引力井 (✦ Arcane: Black-hole gravity pull!)
+    const wellLv = this.player.weapons.void_well;
+    if (wellLv > 0) {
+      this.player.weaponCooldowns.void_well -= dt;
+      if (this.player.weaponCooldowns.void_well <= 0) {
+        const evolved = wellLv >= 6;
+        const baseCd = evolved ? 2.4 : [4.2, 3.9, 3.4, 3.1, 2.8][wellLv - 1];
+        this.player.weaponCooldowns.void_well = baseCd * this.getCooldownMult('arcane');
+        this.addJiaTaoMark();
+        const count = (evolved ? 3 : wellLv >= 3 ? 2 : 1) + Math.floor(bonusAmt * 0.5);
+        const rad = (evolved ? 168 : [105, 128, 134, 146, 156][wellLv - 1]) * area;
+        const dmg = (evolved ? 36 : [14, 18, 22, 26, 31][wellLv - 1]) * this.getMight('arcane');
+        this.sound.playArcaneBolt();
+        for (let i = 0; i < count; i++) {
+          const target = this.pickRandomVisibleEnemy();
+          const tx = target ? target.x : this.player.x + (Math.random() - 0.5) * 380;
+          const ty = target ? target.y : this.player.y + (Math.random() - 0.5) * 280;
+          this.addGroundZone({
+            x: tx,
+            y: ty,
+            radius: rad,
+            damage: dmg,
+            tickInterval: 0.36,
+            tickTimer: 0.05,
+            life: evolved ? 5.2 : 3.4 + wellLv * 0.3,
+            maxLife: evolved ? 5.2 : 3.4 + wellLv * 0.3,
+            color: '#818cf8',
+            kind: 'void_well',
+            weaponId: 'void_well',
+            pullStrength: evolved ? 225 : 145 + wellLv * 14,
+          });
+        }
+      }
+    }
+
+    // 17. NEW! Plague Swarm / 瘟疫蚀骨蛊 (☠ Poison: Homing splitting parasites!)
+    const swarmLv = this.player.weapons.plague_swarm;
+    if (swarmLv > 0) {
+      this.player.weaponCooldowns.plague_swarm -= dt;
+      if (this.player.weaponCooldowns.plague_swarm <= 0) {
+        const evolved = swarmLv >= 6;
+        const baseCd = evolved ? 0.72 : [1.35, 1.25, 1.1, 1.0, 0.88][swarmLv - 1];
+        this.player.weaponCooldowns.plague_swarm = baseCd * this.getCooldownMult('poison');
+        this.addJiaTaoMark();
+        const count = (evolved ? 6 : [2, 3, 3, 4, 5][swarmLv - 1]) + bonusAmt;
+        const dmg = (evolved ? 48 : [20, 26, 31, 37, 43][swarmLv - 1]) * this.getMight('poison');
+        this.sound.playClick();
+        for (let i = 0; i < count; i++) {
+          const a = this.player.aimAngle + (i - (count - 1) / 2) * 0.45;
+          this.spawnProjectile({
+            weaponId: 'plague_swarm',
+            x: this.player.x,
+            y: this.player.y,
+            vx: Math.cos(a) * (evolved ? 540 : 450),
+            vy: Math.sin(a) * (evolved ? 540 : 450),
+            radius: evolved ? 10 : 8,
+            damage: dmg,
+            pierce: evolved ? 3 : swarmLv >= 3 ? 2 : 1,
+            life: 2.3,
+            color: '#84cc16',
+            glowColor: '#22c55e',
+            element: 'poison',
+            homing: true,
+            homingStrength: 9.5,
+            isSwarm: true,
+            evolved,
+            angle: a,
+          });
+        }
+      }
+    }
+
+    // 18. NEW! Dragon Breath / 炎龙吐息 (🔥 Fire: Wide piercing flame wave!)
+    const breathLv = this.player.weapons.dragon_breath;
+    if (breathLv > 0) {
+      this.player.weaponCooldowns.dragon_breath -= dt;
+      if (this.player.weaponCooldowns.dragon_breath <= 0) {
+        const evolved = breathLv >= 6;
+        const baseCd = evolved ? 0.88 : [1.65, 1.55, 1.4, 1.18, 1.05][breathLv - 1];
+        this.player.weaponCooldowns.dragon_breath = baseCd * this.getCooldownMult('fire');
+        this.addJiaTaoMark();
+        const count = (evolved ? 4 : breathLv >= 5 ? 3 : breathLv >= 3 ? 2 : 1) + Math.floor(bonusAmt * 0.5);
+        const dmg = (evolved ? 68 : [28, 36, 44, 52, 60][breathLv - 1]) * this.getMight('fire');
+        const rad = (evolved ? 38 : [24, 30, 32, 34, 36][breathLv - 1]) * area;
+        this.sound.playAxeCleave();
+        for (let i = 0; i < count; i++) {
+          const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * 0.55;
+          const a = this.player.aimAngle + offset;
+          this.spawnProjectile({
+            weaponId: 'dragon_breath',
+            x: this.player.x + Math.cos(a) * 26,
+            y: this.player.y + Math.sin(a) * 26,
+            vx: Math.cos(a) * 440,
+            vy: Math.sin(a) * 440,
+            radius: rad,
+            damage: dmg,
+            pierce: 99,
+            life: evolved ? 1.15 : 0.85 + breathLv * 0.05,
+            color: '#ef4444',
+            glowColor: '#fb923c',
+            element: 'fire',
+            isFlameWave: true,
+            evolved,
+            angle: a,
+          });
+        }
+      }
+    }
+
+    // 19. NEW! Glacial Shard / 极地冰陨 (❄ Ice: Dropping ice pillar + 6 frost splinters!)
+    const shardLv = this.player.weapons.glacial_shard;
+    if (shardLv > 0) {
+      this.player.weaponCooldowns.glacial_shard -= dt;
+      if (this.player.weaponCooldowns.glacial_shard <= 0) {
+        const evolved = shardLv >= 6;
+        const baseCd = evolved ? 1.35 : [2.5, 2.3, 1.95, 1.75, 1.55][shardLv - 1];
+        this.player.weaponCooldowns.glacial_shard = baseCd * this.getCooldownMult('ice');
+        this.addJiaTaoMark();
+        const drops = (evolved ? 5 : [1, 2, 2, 3, 4][shardLv - 1]) + bonusAmt;
+        const dmg = (evolved ? 74 : [34, 44, 52, 60, 68][shardLv - 1]) * this.getMight('ice');
+        const rad = (evolved ? 105 : [68, 76, 82, 92, 98][shardLv - 1]) * area;
+        const splinters = evolved ? 8 : shardLv >= 3 ? 6 : 4;
+        this.sound.playExplosion();
+        for (let i = 0; i < drops; i++) {
+          const target = this.pickRandomVisibleEnemy();
+          const tx = target ? target.x : this.player.x + (Math.random() - 0.5) * 380;
+          const ty = target ? target.y : this.player.y + (Math.random() - 0.5) * 280;
+          this.spawnRingBurst(tx, ty, '#67e8f9', rad, 8);
+          this.forEachEnemyNear(tx, ty, rad, (e) => {
+            const dx = e.x - tx;
+            const dy = e.y - ty;
+            const lim = rad + e.radius;
+            if (dx * dx + dy * dy <= lim * lim) {
+              this.damageEnemy(e, dmg, 'glacial_shard', 90, 'ice');
+            }
+          });
+          for (let s = 0; s < splinters; s++) {
+            const sa = (s * Math.PI * 2) / splinters + i * 0.3;
+            this.spawnProjectile({
+              weaponId: 'glacial_shard',
+              x: tx,
+              y: ty,
+              vx: Math.cos(sa) * 560,
+              vy: Math.sin(sa) * 560,
+              radius: 7.5,
+              damage: dmg * 0.52,
+              pierce: 2,
+              life: 0.55,
+              color: '#e0f2fe',
+              glowColor: '#38bdf8',
+              element: 'ice',
+              isFrostSplinter: true,
+              evolved,
+              angle: sa,
+            });
+          }
+        }
+      }
+    }
+
+    // 20. NEW! Tesla Orb / 磁暴电球 (⚡ Lightning: Slow advancing orb continuously zapping foes!)
+    const teslaLv = this.player.weapons.tesla_orb;
+    if (teslaLv > 0) {
+      this.player.weaponCooldowns.tesla_orb -= dt;
+      if (this.player.weaponCooldowns.tesla_orb <= 0) {
+        const evolved = teslaLv >= 6;
+        const baseCd = evolved ? 2.2 : [3.8, 3.5, 3.2, 2.85, 2.55][teslaLv - 1];
+        this.player.weaponCooldowns.tesla_orb = baseCd * this.getCooldownMult('lightning');
+        this.addJiaTaoMark();
+        const count = (evolved ? 4 : teslaLv >= 5 ? 3 : teslaLv >= 3 ? 2 : 1) + Math.floor(bonusAmt * 0.5);
+        const dmg = (evolved ? 48 : [18, 24, 29, 36, 42][teslaLv - 1]) * this.getMight('lightning');
+        const rad = (evolved ? 26 : 18 + teslaLv) * area;
+        this.sound.playThunder();
+        for (let i = 0; i < count; i++) {
+          const a = this.player.aimAngle + (i - (count - 1) / 2) * 0.65;
+          this.spawnProjectile({
+            weaponId: 'tesla_orb',
+            x: this.player.x + Math.cos(a) * 28,
+            y: this.player.y + Math.sin(a) * 28,
+            vx: Math.cos(a) * 145,
+            vy: Math.sin(a) * 145,
+            radius: rad,
+            damage: dmg,
+            pierce: 9999,
+            life: evolved ? 5.2 : 3.4 + teslaLv * 0.3,
+            color: '#c084fc',
+            glowColor: '#fde047',
+            element: 'lightning',
+            isTeslaOrb: true,
+            teslaTick: 0.05,
+            evolved,
+            angle: a,
+          });
+        }
+      }
+    }
   }
 
   // ==================== 5 CURATED TIER-3 DUAL-ELEMENT FUSIONS ====================
@@ -2162,14 +2620,14 @@ export class GameEngine {
       }
     }
 
-    // 3. 💥 炎雷碎星斩 (Fire + Lightning: 360° Cleave + Lightning Tornadoes -> Overload!)
+    // 3. 💥 炎雷碎星斩 (BUFFED & FIXED! 360° Cleave + 4+bonusAmt Giant Dual Fire+Lightning Tornadoes!)
     if (this.player.fusions.fusion_starbreaker > 0) {
       this.player.fusionCooldowns.fusion_starbreaker -= dt;
       if (this.player.fusionCooldowns.fusion_starbreaker <= 0) {
-        this.player.fusionCooldowns.fusion_starbreaker = 0.88 * this.getCooldownMult('fire');
+        this.player.fusionCooldowns.fusion_starbreaker = 0.85 * this.getCooldownMult('fire');
         this.addJiaTaoMark();
-        const r = 245 * area;
-        const dmg = 112 * this.getMight('fire');
+        const r = 265 * area;
+        const dmg = 135 * this.getMight('fire');
         this.sound.playAxeCleave();
         this.slashes.push({
           x: this.player.x,
@@ -2190,31 +2648,38 @@ export class GameEngine {
           const lim = r + e.radius;
           if (dx * dx + dy * dy <= lim * lim) {
             hits++;
-            e.shockTimer = Math.max(e.shockTimer, 3.2);
-            this.damageEnemy(e, dmg, 'fusion_starbreaker', 280, 'fire');
+            e.shockTimer = Math.max(e.shockTimer, 3.6);
+            this.damageEnemy(e, dmg, 'fusion_starbreaker', 290, 'fire');
           }
         });
         if (hits > 0) {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.min(6, hits * 0.45));
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.min(7, hits * 0.5));
         }
-        // Also launch 2 lightning tornadoes (capped via total active projectiles)
-        const angle = this.player.aimAngle;
-        for (let t = 0; t < 2; t++) {
-          const a = angle + (t === 0 ? -0.45 : 0.45);
+        // Launch giant Dual-Element Fire+Lightning Tornadoes scaling with bonusAmt!
+        let activeTornadoes = 0;
+        for (let pi = 0; pi < this.projectiles.length; pi++) {
+          if (this.projectiles[pi].isTornado) activeTornadoes++;
+        }
+        const maxTornadoes = 10 + bonusAmt * 2;
+        const spawnCount = Math.min(4 + bonusAmt, Math.max(1, maxTornadoes - activeTornadoes));
+        const baseA = this.player.aimAngle;
+        for (let t = 0; t < spawnCount; t++) {
+          const a = baseA + (t * Math.PI * 2) / Math.max(1, spawnCount) + (Math.random() - 0.5) * 0.25;
           this.spawnProjectile({
             weaponId: 'fusion_starbreaker',
-            x: this.player.x + Math.cos(a) * 40,
-            y: this.player.y + Math.sin(a) * 40,
-            vx: Math.cos(a) * 195,
-            vy: Math.sin(a) * 195,
-            radius: 68 * area,
-            damage: 42 * this.getMight('lightning'),
+            x: this.player.x + Math.cos(a) * 44,
+            y: this.player.y + Math.sin(a) * 44,
+            vx: Math.cos(a) * 215,
+            vy: Math.sin(a) * 215,
+            radius: 84 * area,
+            damage: 58 * this.getMight('lightning'),
             pierce: 9999,
-            life: 4.2,
+            life: 6.2,
             color: '#f43f5e',
             glowColor: '#fde047',
             element: 'lightning',
             isTornado: true,
+            isDualFireLightning: true,
             tornadoTick: 0,
             evolved: true,
             angle: a,
@@ -2297,15 +2762,270 @@ export class GameEngine {
         }
       }
     }
+
+    // 6. ❂ 霜火轮回盘 (Fire + Ice: 8 Dual Orbital Blades + Ricocheting Frostfire Orbs -> Melt!)
+    if (this.player.fusions.fusion_frostfire_disc > 0) {
+      this.orbitAngle += 5.0 * dt;
+      for (const [id, cd] of this.orbitHitCooldown.entries()) {
+        if (cd - dt <= 0) this.orbitHitCooldown.delete(id);
+        else this.orbitHitCooldown.set(id, cd - dt);
+      }
+      const blades = this.getOrbitBladePositions();
+      const bDmg = 62 * this.getMight('fire');
+      for (let bi = 0; bi < blades.length; bi++) {
+        const b = blades[bi];
+        const elem: ElementType = bi % 2 === 0 ? 'fire' : 'ice';
+        this.forEachEnemyNear(b.x, b.y, b.radius, (e) => {
+          if (this.orbitHitCooldown.has(e.id)) return;
+          const dx = e.x - b.x;
+          const dy = e.y - b.y;
+          const lim = b.radius + e.radius;
+          if (dx * dx + dy * dy <= lim * lim) {
+            this.orbitHitCooldown.set(e.id, 0.2);
+            this.damageEnemy(e, bDmg, 'fusion_frostfire_disc', 140, elem);
+          }
+        });
+      }
+      this.player.fusionCooldowns.fusion_frostfire_disc -= dt;
+      if (this.player.fusionCooldowns.fusion_frostfire_disc <= 0) {
+        this.player.fusionCooldowns.fusion_frostfire_disc = 1.05 * this.getCooldownMult('ice');
+        const count = 4 + bonusAmt;
+        const orbDmg = 72 * this.getMight('ice');
+        const targets = this.findClosestEnemies(this.player.x, this.player.y, count, 620);
+        for (let i = 0; i < count; i++) {
+          const t = targets[i % Math.max(1, targets.length)];
+          const a = t ? Math.atan2(t.y - this.player.y, t.x - this.player.x) : this.player.aimAngle + i * 0.7;
+          this.spawnProjectile({
+            weaponId: 'blizzard_orb',
+            x: this.player.x,
+            y: this.player.y,
+            vx: Math.cos(a) * 560,
+            vy: Math.sin(a) * 560,
+            radius: 15,
+            damage: orbDmg,
+            pierce: 10,
+            bouncesLeft: 10,
+            explodeRadius: 78 * area,
+            life: 3.4,
+            color: i % 2 === 0 ? '#67e8f9' : '#fb923c',
+            glowColor: '#f43f5e',
+            element: i % 2 === 0 ? 'ice' : 'fire',
+            evolved: true,
+            angle: a,
+          });
+        }
+      }
+    }
+
+    // 7. ⚡ 虚空雷域 (Lightning + Arcane: Giant Knockback Reaction Sanctum + 10-jump Chain Arcs!)
+    if (this.player.fusions.fusion_void_tempest > 0) {
+      this.player.fusionCooldowns.fusion_void_tempest -= dt;
+      if (this.sanctumPulse > 0) this.sanctumPulse = Math.max(0, this.sanctumPulse - dt * 3.5);
+      if (this.player.fusionCooldowns.fusion_void_tempest <= 0) {
+        this.player.fusionCooldowns.fusion_void_tempest = 0.42 * this.getCooldownMult('lightning');
+        this.sanctumPulse = 1;
+        this.addJiaTaoMark();
+        const r = this.getSanctumRadius();
+        const sDmg = 52 * this.getMight('arcane');
+        let hitCount = 0;
+        this.forEachEnemyNear(this.player.x, this.player.y, r, (e) => {
+          const dx = e.x - this.player.x;
+          const dy = e.y - this.player.y;
+          const lim = r + e.radius;
+          if (dx * dx + dy * dy <= lim * lim) {
+            hitCount++;
+            e.sanctumVulnTimer = 1.8;
+            this.damageEnemy(e, sDmg, 'fusion_void_tempest', 280, 'arcane');
+          }
+        });
+        if (hitCount > 0) {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.min(5, hitCount * 0.3));
+        }
+        const starters = this.findClosestEnemies(this.player.x, this.player.y, 4 + Math.floor(bonusAmt * 0.5), 560);
+        const lDmg = 66 * this.getMight('lightning');
+        if (starters.length > 0) this.sound.playThunder();
+        for (const first of starters) {
+          let prevX = this.player.x;
+          let prevY = this.player.y;
+          let cur: Enemy | null = first;
+          const visited = new Set<number>();
+          for (let step = 0; step < 9 && cur; step++) {
+            visited.add(cur.id);
+            this.spawnLightning(prevX, prevY, cur.x, cur.y, '#c084fc', 3.0);
+            this.damageEnemy(cur, lDmg * Math.pow(0.93, step), 'fusion_void_tempest', 30, 'lightning');
+            prevX = cur.x;
+            prevY = cur.y;
+            cur = this.findNearestEnemy(prevX, prevY, 240, visited);
+          }
+        }
+      }
+    }
+
+    // 8. 🐉 冥炎毒刃风暴 (Fire + Poison: Sweeping Flame Waves + Boomerang Poison Scythes -> Toxic Combustion!)
+    if (this.player.fusions.fusion_plague_flame > 0) {
+      this.player.fusionCooldowns.fusion_plague_flame -= dt;
+      if (this.player.fusionCooldowns.fusion_plague_flame <= 0) {
+        this.player.fusionCooldowns.fusion_plague_flame = 0.88 * this.getCooldownMult('fire');
+        this.addJiaTaoMark();
+        const waveCount = 3 + Math.floor(bonusAmt * 0.5);
+        const wDmg = 82 * this.getMight('fire');
+        const sDmg = 88 * this.getMight('poison');
+        this.sound.playAxeCleave();
+        for (let i = 0; i < waveCount; i++) {
+          const offset = waveCount === 1 ? 0 : (i / (waveCount - 1) - 0.5) * 0.7;
+          const a = this.player.aimAngle + offset;
+          this.spawnProjectile({
+            weaponId: 'dragon_breath',
+            x: this.player.x + Math.cos(a) * 26,
+            y: this.player.y + Math.sin(a) * 26,
+            vx: Math.cos(a) * 480,
+            vy: Math.sin(a) * 480,
+            radius: 42 * area,
+            damage: wDmg,
+            pierce: 99,
+            life: 1.25,
+            color: '#f97316',
+            glowColor: '#a3e635',
+            element: 'fire',
+            isFlameWave: true,
+            evolved: true,
+            angle: a,
+          });
+        }
+        const scythes = 4 + bonusAmt;
+        for (let i = 0; i < scythes; i++) {
+          const a = this.player.aimAngle + (i - (scythes - 1) / 2) * 0.45;
+          this.spawnProjectile({
+            weaponId: 'reaper_scythe',
+            x: this.player.x,
+            y: this.player.y,
+            vx: Math.cos(a) * 560,
+            vy: Math.sin(a) * 560,
+            radius: 30 * area,
+            damage: sDmg,
+            pierce: 999,
+            life: 2.2,
+            color: '#bef264',
+            glowColor: '#f97316',
+            element: 'poison',
+            boomerang: true,
+            evolved: true,
+            angle: a,
+          });
+        }
+      }
+    }
+
+    // 9. 🌩 绝对超导天球 (Ice + Lightning: Giant Tesla Orbs + Falling Ice Shards -> Superconduct!)
+    if (this.player.fusions.fusion_superconduct_orb > 0) {
+      this.player.fusionCooldowns.fusion_superconduct_orb -= dt;
+      if (this.player.fusionCooldowns.fusion_superconduct_orb <= 0) {
+        this.player.fusionCooldowns.fusion_superconduct_orb = 1.4 * this.getCooldownMult('lightning');
+        this.addJiaTaoMark();
+        const orbCount = 2 + Math.floor(bonusAmt * 0.5);
+        const lDmg = 64 * this.getMight('lightning');
+        const iDmg = 86 * this.getMight('ice');
+        this.sound.playThunder();
+        for (let i = 0; i < orbCount; i++) {
+          const a = this.player.aimAngle + (i - (orbCount - 1) / 2) * 0.7;
+          this.spawnProjectile({
+            weaponId: 'fusion_superconduct_orb',
+            x: this.player.x + Math.cos(a) * 32,
+            y: this.player.y + Math.sin(a) * 32,
+            vx: Math.cos(a) * 155,
+            vy: Math.sin(a) * 155,
+            radius: 30 * area,
+            damage: lDmg,
+            pierce: 9999,
+            life: 5.5,
+            color: '#67e8f9',
+            glowColor: '#c084fc',
+            element: 'lightning',
+            isTeslaOrb: true,
+            teslaTick: 0.05,
+            evolved: true,
+            angle: a,
+          });
+        }
+        const drops = 3 + bonusAmt;
+        const rad = 115 * area;
+        for (let i = 0; i < drops; i++) {
+          const target = this.pickRandomVisibleEnemy();
+          const tx = target ? target.x : this.player.x + (Math.random() - 0.5) * 400;
+          const ty = target ? target.y : this.player.y + (Math.random() - 0.5) * 300;
+          this.spawnRingBurst(tx, ty, '#67e8f9', rad, 8);
+          this.forEachEnemyNear(tx, ty, rad, (e) => {
+            const dx = e.x - tx;
+            const dy = e.y - ty;
+            const lim = rad + e.radius;
+            if (dx * dx + dy * dy <= lim * lim) {
+              this.damageEnemy(e, iDmg, 'fusion_superconduct_orb', 70, 'ice');
+            }
+          });
+        }
+      }
+    }
+
+    // 10. 🕳 吞星瘟疫黑洞 (Arcane + Poison: Giant Pulling Black Hole + Splitting Parasite Swarm!)
+    if (this.player.fusions.fusion_abyss_hive > 0) {
+      this.player.fusionCooldowns.fusion_abyss_hive -= dt;
+      if (this.player.fusionCooldowns.fusion_abyss_hive <= 0) {
+        this.player.fusionCooldowns.fusion_abyss_hive = 1.2 * this.getCooldownMult('arcane');
+        this.addJiaTaoMark();
+        const rad = 195 * area;
+        const target = this.pickRandomVisibleEnemy();
+        const tx = target ? target.x : this.player.x + Math.cos(this.player.aimAngle) * 200;
+        const ty = target ? target.y : this.player.y + Math.sin(this.player.aimAngle) * 200;
+        this.addGroundZone({
+          x: tx,
+          y: ty,
+          radius: rad,
+          damage: 48 * this.getMight('arcane'),
+          tickInterval: 0.32,
+          tickTimer: 0.05,
+          life: 5.5,
+          maxLife: 5.5,
+          color: '#818cf8',
+          kind: 'void_well',
+          weaponId: 'fusion_abyss_hive',
+          pullStrength: 265,
+        });
+        const bugs = 6 + bonusAmt;
+        const bDmg = 58 * this.getMight('poison');
+        for (let i = 0; i < bugs; i++) {
+          const a = (i * Math.PI * 2) / bugs;
+          this.spawnProjectile({
+            weaponId: 'fusion_abyss_hive',
+            x: tx,
+            y: ty,
+            vx: Math.cos(a) * 560,
+            vy: Math.sin(a) * 560,
+            radius: 11,
+            damage: bDmg,
+            pierce: 3,
+            life: 2.2,
+            color: '#a3e635',
+            glowColor: '#818cf8',
+            element: 'poison',
+            homing: true,
+            homingStrength: 10,
+            isSwarm: true,
+            evolved: true,
+            angle: a,
+          });
+        }
+      }
+    }
   }
 
   private getOrbitBladePositions(): Array<{ x: number; y: number; angle: number; radius: number; evolved: boolean }> {
+    const hasFusion = this.player.fusions.fusion_frostfire_disc > 0;
     const lv = this.player.weapons.hellfire_orbit;
-    if (lv <= 0) return [];
-    const evolved = lv >= 6;
-    const count = (evolved ? 6 : [2, 3, 4, 5, 5][lv - 1]) + this.getBonusAmount();
-    const orbitDist = (evolved ? 130 : 88 + lv * 8) * this.getAreaMult();
-    const bladeRadius = (evolved ? 21 : 16 + lv * 1.1) * this.getAreaMult();
+    if (!hasFusion && lv <= 0) return [];
+    const evolved = hasFusion || lv >= 6;
+    const count = (hasFusion ? 8 : evolved ? 6 : [2, 3, 4, 5, 5][lv - 1]) + this.getBonusAmount();
+    const orbitDist = (hasFusion ? 148 : evolved ? 130 : 88 + lv * 8) * this.getAreaMult();
+    const bladeRadius = (hasFusion ? 24 : evolved ? 21 : 16 + lv * 1.1) * this.getAreaMult();
     const out = [];
     for (let i = 0; i < count; i++) {
       const a = this.orbitAngle + (i * Math.PI * 2) / count;
@@ -2321,6 +3041,9 @@ export class GameEngine {
   }
 
   private getSanctumRadius(): number {
+    if (this.player.fusions.fusion_void_tempest > 0) {
+      return 235 * this.getAreaMult();
+    }
     const lv = this.player.weapons.crimson_sanctum;
     if (lv <= 0) return 0;
     const base = lv >= 6 ? 186 : [94, 114, 122, 144, 165][lv - 1];
@@ -2328,27 +3051,80 @@ export class GameEngine {
   }
 
   private updateStageHazards(dt: number): void {
-    if (this.stageId !== 'molten_abyss') return;
+    const bound = STAGES[this.stageId].arenaHalfSize - 120;
 
-    this.hazardTimer -= dt;
-    if (this.hazardTimer <= 0) {
-      this.hazardTimer = Math.max(4.2, 8.0 - this.time * 0.005);
-      const count = this.time > 300 ? 3 : 2;
-      for (let i = 0; i < count; i++) {
+    if (this.stageId === 'molten_abyss') {
+      this.hazardTimer -= dt;
+      if (this.hazardTimer <= 0) {
+        this.hazardTimer = Math.max(4.2, 8.0 - this.time * 0.005);
+        const count = this.time > 300 ? 3 : 2;
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = 110 + Math.random() * 260;
+          this.zones.push({
+            x: Math.max(-bound, Math.min(bound, this.player.x + Math.cos(a) * d)),
+            y: Math.max(-bound, Math.min(bound, this.player.y + Math.sin(a) * d)),
+            radius: 82 + Math.random() * 22,
+            damage: 24 * DIFFICULTIES[this.difficultyId].damageMult * this.getCurrentPhase().cfg.damageMult,
+            tickInterval: 99,
+            tickTimer: 99,
+            life: 1.5,
+            maxLife: 1.5,
+            color: '#f97316',
+            kind: 'lava_geyser_warn',
+          });
+        }
+      }
+    } else if (this.stageId === 'frost_sanctum') {
+      // Stage 3: Periodic Blizzard Frost Zones (chill player slightly, chill enemies & make them take 2x Melt!)
+      this.hazardTimer -= dt;
+      if (this.hazardTimer <= 0) {
+        this.hazardTimer = 7.5;
         const a = Math.random() * Math.PI * 2;
-        const d = 110 + Math.random() * 260;
+        const d = 140 + Math.random() * 280;
         this.zones.push({
-          x: this.player.x + Math.cos(a) * d,
-          y: this.player.y + Math.sin(a) * d,
-          radius: 82 + Math.random() * 22,
-          damage: 24 * DIFFICULTIES[this.difficultyId].damageMult * this.getCurrentPhase().cfg.damageMult,
-          tickInterval: 99,
-          tickTimer: 99,
-          life: 1.5,
-          maxLife: 1.5,
-          color: '#f97316',
-          kind: 'lava_geyser_warn',
+          x: Math.max(-bound, Math.min(bound, this.player.x + Math.cos(a) * d)),
+          y: Math.max(-bound, Math.min(bound, this.player.y + Math.sin(a) * d)),
+          radius: 165,
+          damage: 0,
+          tickInterval: 0.6,
+          tickTimer: 0.1,
+          life: 8.5,
+          maxLife: 8.5,
+          color: '#38bdf8',
+          kind: 'blizzard_zone',
         });
+      }
+    } else if (this.stageId === 'void_rift') {
+      // Stage 4: Destructible Void Rift Portals!
+      this.hazardTimer -= dt;
+      if (this.hazardTimer <= 0 && this.voidPortals.length < 3) {
+        this.hazardTimer = 18;
+        const a = Math.random() * Math.PI * 2;
+        const d = 340 + Math.random() * 260;
+        const hp = 320 + this.time * 10;
+        this.voidPortals.push({
+          id: this.nextId++,
+          x: Math.max(-bound, Math.min(bound, this.player.x + Math.cos(a) * d)),
+          y: Math.max(-bound, Math.min(bound, this.player.y + Math.sin(a) * d)),
+          hp,
+          maxHp: hp,
+          spawnTimer: 2.5,
+          hitFlash: 0,
+        });
+        this.showBanner('✦ 虚空裂隙开启！击碎裂隙可阻止刷怪并爆出秘宝！', 3.0);
+      }
+      const maxCap = getGameConfig().difficultyPhases.maxEnemiesCap;
+      for (let i = 0; i < this.voidPortals.length; i++) {
+        const vp = this.voidPortals[i];
+        if (vp.dead) continue;
+        if (vp.hitFlash > 0) vp.hitFlash -= dt;
+        vp.spawnTimer -= dt;
+        if (vp.spawnTimer <= 0 && this.enemies.length < maxCap) {
+          vp.spawnTimer = 4.2;
+          const t = this.pickWaveEnemyType();
+          this.spawnEnemyAt(t, vp.x + (Math.random() - 0.5) * 45, vp.y + (Math.random() - 0.5) * 45, false);
+        }
       }
     }
   }
@@ -2368,6 +3144,7 @@ export class GameEngine {
       }
     }
 
+    const bound = STAGES[this.stageId].arenaHalfSize - 90;
     this.brazierTimer -= dt;
     if (this.brazierTimer <= 0 && this.braziers.length < 8) {
       this.brazierTimer = 5.0;
@@ -2377,8 +3154,8 @@ export class GameEngine {
       const d = Math.max(this.width, this.height) * 0.54 + 80 + Math.random() * 140;
       this.braziers.push({
         id: this.nextId++,
-        x: this.player.x + Math.cos(a) * d,
-        y: this.player.y + Math.sin(a) * d,
+        x: Math.max(-bound, Math.min(bound, this.player.x + Math.cos(a) * d)),
+        y: Math.max(-bound, Math.min(bound, this.player.y + Math.sin(a) * d)),
         hp: 25,
         hitFlash: 0,
         flickerOffset: Math.random() * 10,
@@ -2398,6 +3175,10 @@ export class GameEngine {
       this.bossSpawnedFlags.b4 = true;
       if (this.stageId === 'molten_abyss') {
         this.spawnBoss('boss_sargeras', '熔核炎魔皇 · 萨格拉斯', 4);
+      } else if (this.stageId === 'frost_sanctum') {
+        this.spawnBoss('boss_freya', '霜骸女皇 · 芙蕾雅', 4);
+      } else if (this.stageId === 'void_rift') {
+        this.spawnBoss('boss_nzoth', '虚空织梦者 · 恩佐斯', 4);
       } else {
         this.spawnBoss('boss_abyss', '深渊堕落领主 · 阿巴顿', 4);
       }
@@ -2492,36 +3273,48 @@ export class GameEngine {
     const weighted: Array<[EnemyType, number]> =
       t < 45
         ? [
-            ['hound', 52],
-            ['skeleton', 33],
-            ['bat', 15],
+            ['hound', 42],
+            ['skeleton', 34],
+            ['bat', 14],
+            ['frost_mage', 10],
           ]
         : t < 150
         ? [
-            ['hound', 25],
-            ['skeleton', 27],
-            ['bat', 24],
-            ['bomber', 14],
+            ['hound', 18],
+            ['skeleton', 22],
+            ['bat', 16],
+            ['bomber', 12],
             ['shielder', 10],
+            ['frost_mage', 12],
+            ['necromancer', 10],
           ]
         : t < 330
         ? [
-            ['hound', 14],
-            ['skeleton', 18],
-            ['bat', 16],
-            ['beholder', 18],
-            ['bomber', 14],
-            ['shielder', 12],
+            ['hound', 10],
+            ['skeleton', 12],
+            ['bat', 10],
+            ['beholder', 13],
+            ['bomber', 10],
+            ['shielder', 10],
             ['assassin', 8],
+            ['frost_mage', 10],
+            ['necromancer', 9],
+            ['void_blinker', 9],
+            ['broodmother', 9],
           ]
         : [
-            ['skeleton', 10],
-            ['bat', 12],
-            ['beholder', 18],
-            ['bomber', 16],
-            ['shielder', 18],
-            ['assassin', 14],
-            ['golem', 12],
+            ['skeleton', 7],
+            ['bat', 7],
+            ['beholder', 12],
+            ['bomber', 10],
+            ['shielder', 12],
+            ['assassin', 10],
+            ['golem', 10],
+            ['frost_mage', 10],
+            ['necromancer', 9],
+            ['void_blinker', 11],
+            ['butcher', 12],
+            ['broodmother', 10],
           ];
 
     const filtered = weighted.filter(([type]) => allowed.includes(type));
@@ -2557,14 +3350,18 @@ export class GameEngine {
     const baseSpd = custom ? custom.speed : baseDef.speed;
 
     const mult = isElite ? 4.5 : 1;
-    const hp = baseHp * baseTimeSlope * phase.hpMult * mult * stage.hpMult * diff.hpMult;
+    const greedHp = this.hasRelic('greed_pact') ? 1.25 : 1;
+    const hp = baseHp * baseTimeSlope * phase.hpMult * mult * stage.hpMult * diff.hpMult * greedHp;
     const dmg = baseDmg * phase.damageMult * (isElite ? 1.45 : 1) * stage.damageMult * diff.damageMult;
+    const bound = stage.arenaHalfSize - 36;
+    const cx = Math.max(-bound, Math.min(bound, x));
+    const cy = Math.max(-bound, Math.min(bound, y));
 
     this.enemies.push({
       id: this.nextId++,
       type,
-      x,
-      y,
+      x: cx,
+      y: cy,
       vx: 0,
       vy: 0,
       radius: baseDef.r * (isElite ? 1.34 : 1),
@@ -2610,14 +3407,16 @@ export class GameEngine {
 
     const a = Math.random() * Math.PI * 2;
     const dist = Math.min(this.width, this.height) * 0.56 + 110;
-    const hp = baseHp * bossHpMult * stage.hpMult * diff.hpMult;
+    const greedHp = this.hasRelic('greed_pact') ? 1.25 : 1;
+    const hp = baseHp * bossHpMult * stage.hpMult * diff.hpMult * greedHp;
     const dmg = baseDmg * Math.max(1, phase.damageMult * 0.78) * stage.damageMult * diff.damageMult;
+    const bound = stage.arenaHalfSize - 70;
 
     this.enemies.push({
       id: this.nextId++,
       type,
-      x: this.player.x + Math.cos(a) * dist,
-      y: this.player.y + Math.sin(a) * dist,
+      x: Math.max(-bound, Math.min(bound, this.player.x + Math.cos(a) * dist)),
+      y: Math.max(-bound, Math.min(bound, this.player.y + Math.sin(a) * dist)),
       vx: 0,
       vy: 0,
       radius: tier >= 4 ? 54 : 45,
@@ -2716,9 +3515,71 @@ export class GameEngine {
       e.knockVx *= Math.max(0, 1 - dt * 9);
       e.knockVy *= Math.max(0, 1 - dt * 9);
 
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
+      const arenaBound = STAGES[this.stageId].arenaHalfSize - 24;
+      e.x = Math.max(-arenaBound, Math.min(arenaBound, e.x + e.vx * dt));
+      e.y = Math.max(-arenaBound, Math.min(arenaBound, e.y + e.vy * dt));
       if (Math.abs(dx) > 4) e.facing = dx >= 0 ? 1 : -1;
+
+      if (e.type === 'frost_mage' && dist < 480 && e.freezeTimer <= 0) {
+        e.attackTimer -= dt;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = 2.9;
+          const a = Math.atan2(dy, dx);
+          this.spawnProjectile({
+            weaponId: 'enemy_orb',
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * 265,
+            vy: Math.sin(a) * 265,
+            radius: 8,
+            damage: e.damage,
+            pierce: 0,
+            life: 3.1,
+            color: '#38bdf8',
+            glowColor: '#0284c7',
+            fromEnemy: true,
+            angle: a,
+          });
+        }
+      } else if (e.type === 'necromancer' && dist < 560 && e.freezeTimer <= 0) {
+        e.attackTimer -= dt;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = 5.4;
+          const maxCap = getGameConfig().difficultyPhases.maxEnemiesCap;
+          for (let s = 0; s < 2; s++) {
+            if (this.enemies.length >= maxCap) break;
+            const sa = Math.random() * Math.PI * 2;
+            this.spawnEnemyAt('skeleton', e.x + Math.cos(sa) * 44, e.y + Math.sin(sa) * 44, false);
+          }
+          this.spawnRingBurst(e.x, e.y, '#a855f7', 54, 4);
+        }
+      } else if (e.type === 'void_blinker' && dist < 480 && dist > 110 && e.freezeTimer <= 0) {
+        e.attackTimer -= dt;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = 3.6;
+          this.spawnRingBurst(e.x, e.y, '#c084fc', 36, 4);
+          e.x = Math.max(-arenaBound, Math.min(arenaBound, e.x + (dx / dist) * 180));
+          e.y = Math.max(-arenaBound, Math.min(arenaBound, e.y + (dy / dist) * 180));
+          this.spawnRingBurst(e.x, e.y, '#c084fc', 42, 4);
+        }
+      } else if (e.type === 'butcher' && dist < 155 && e.freezeTimer <= 0) {
+        e.attackTimer -= dt;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = 3.2;
+          this.zones.push({
+            x: e.x + (dx / dist) * 58,
+            y: e.y + (dy / dist) * 58,
+            radius: 86,
+            damage: e.damage * 1.25,
+            tickInterval: 99,
+            tickTimer: 99,
+            life: 0.85,
+            maxLife: 0.85,
+            color: '#ef4444',
+            kind: 'boss_telegraph',
+          });
+        }
+      }
 
       if (e.type === 'bomber' && dist < 85 && e.freezeTimer <= 0) {
         e.dead = true;
@@ -2929,10 +3790,17 @@ export class GameEngine {
       adjusted *= 0.6;
     }
 
-    // Thorn Mail passive: % damage reduction!
+    // Thorn Mail passive + Altar dmgReduction + Iron Bastion relic!
     const thornLv = this.player.passives.thorn_mail;
     if (thornLv > 0) {
       adjusted *= Math.max(0.55, 1 - thornLv * 0.06);
+    }
+    const altarDR = this.saveData.upgrades.dmgReduction || 0;
+    if (altarDR > 0) {
+      adjusted *= Math.max(0.5, 1 - altarDR * 0.02);
+    }
+    if (this.hasRelic('iron_bastion')) {
+      adjusted *= 0.8;
     }
 
     let dmg = Math.max(3, Math.round(adjusted - this.getArmor()));
@@ -2941,7 +3809,7 @@ export class GameEngine {
     this.addShake(4);
     this.sound.playPlayerHurt();
 
-    // Magic Shield absorption (works for Jia Tao AND any hero with Void Barrier passive!)
+    // Magic Shield absorption (works for Jia Tao, Start Shield altar, Shield Nova relic & Void Barrier!)
     if (this.player.maxShield > 0) {
       const vbLv = this.player.passives.void_barrier;
       const baseDelay = this.player.charId === 'jiatao' && stars >= 5 ? 4.5 : 6.0;
@@ -2951,6 +3819,10 @@ export class GameEngine {
         this.player.shield -= absorbed;
         dmg -= absorbed;
         this.addFloatingText(this.player.x, this.player.y - 34, `护盾 -${Math.round(absorbed)}`, '#7dd3fc', 16, true, true);
+        if (this.player.shield <= 0.1 && this.player.shieldWasAboveZero && this.hasRelic('shield_nova')) {
+          this.player.shieldWasAboveZero = false;
+          this.triggerShieldNova('💥 晶盾碎裂核爆！');
+        }
       }
     }
 
@@ -3048,14 +3920,24 @@ export class GameEngine {
     const combat = getGameConfig().combat;
     const rc = combat.reactionConfigs[rxId] || { damageMult: 1.5, cooldownSec: 0.48 };
     const frostBoost = 1 + this.player.passives.frost_core * 0.16;
+    const altarMastery = 1 + (this.saveData.upgrades.elemMastery || 0) * 0.08;
+    const overclockMult = this.hasRelic('elemental_overclock') ? 2.0 : 1;
+    const overclockCd = this.hasRelic('elemental_overclock') ? 0.75 : 1;
     const stoneLv = this.player.passives.resonance_stone;
+    const hasTempest = this.player.fusions.fusion_void_tempest > 0;
     const sanctumLv = this.player.weapons.crimson_sanctum;
     const sanctumBonus =
-      e.sanctumVulnTimer > 0 && sanctumLv > 0 ? 1 + (sanctumLv >= 6 ? 0.48 : 0.12 + sanctumLv * 0.06) : 1;
-    const lbReactBonus = 1 + this.getTotalLimitBreaks() * 0.04;
+      e.sanctumVulnTimer > 0
+        ? hasTempest
+          ? 1.55
+          : sanctumLv > 0
+          ? 1 + (sanctumLv >= 6 ? 0.48 : 0.12 + sanctumLv * 0.06)
+          : 1
+        : 1;
+    const lbReactBonus = 1 + this.getTotalLimitBreaks() * 0.04 * this.getLimitBreakPowerMult();
     return {
-      mult: combat.globalReactionDamageMult * rc.damageMult * frostBoost * sanctumBonus * lbReactBonus,
-      cd: Math.max(0.18, rc.cooldownSec * Math.max(0.45, 1 - stoneLv * 0.1)),
+      mult: combat.globalReactionDamageMult * rc.damageMult * frostBoost * altarMastery * overclockMult * sanctumBonus * lbReactBonus,
+      cd: Math.max(0.14, rc.cooldownSec * overclockCd * Math.max(0.45, 1 - stoneLv * 0.1)),
       rangeMult: 1 + stoneLv * 0.15,
     };
   }
@@ -3383,11 +4265,22 @@ export class GameEngine {
     this.player.kills++;
     const ec = this.getElementCounts();
 
-    // Blood Fangs passive: heal on kill!
+    // Blood Fangs passive + Blood Frenzy relic: heal on kill!
     const fangsLv = this.player.passives.blood_fangs;
-    if (fangsLv > 0 && this.player.hp < this.player.maxHp) {
-      const heal = fangsLv * 1.2 * (e.isBoss || e.isElite ? 5 : 1);
+    const frenzyHeal = this.hasRelic('blood_frenzy') ? 2.4 : 0;
+    if ((fangsLv > 0 || frenzyHeal > 0) && this.player.hp < this.player.maxHp) {
+      const heal = (fangsLv * 1.2 + frenzyHeal) * (e.isBoss || e.isElite ? 5 : 1);
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+    }
+
+    // Broodmother splits into 3 mini crawlers on death!
+    if (e.type === 'broodmother') {
+      const maxCap = getGameConfig().difficultyPhases.maxEnemiesCap;
+      for (let m = 0; m < 3; m++) {
+        if (this.enemies.length >= maxCap) break;
+        const ma = (m * Math.PI * 2) / 3 + Math.random() * 0.4;
+        this.spawnEnemyAt('bat', e.x + Math.cos(ma) * 26, e.y + Math.sin(ma) * 26, false);
+      }
     }
 
     // 2/3 Poison Resonance: Poison Death Contagion (capped chainDepth prevents late-game lag spikes!)
@@ -3463,7 +4356,12 @@ export class GameEngine {
       if (!anyOtherBoss) {
         this.sound.playBGMTrack(this.stageId);
       }
-      if (e.type === 'boss_abyss' || e.type === 'boss_sargeras') {
+      if (
+        e.type === 'boss_abyss' ||
+        e.type === 'boss_sargeras' ||
+        e.type === 'boss_freya' ||
+        e.type === 'boss_nzoth'
+      ) {
         if (this.victoryTimeout !== null) clearTimeout(this.victoryTimeout);
         this.victoryTimeout = window.setTimeout(() => {
           this.victoryTimeout = null;
@@ -3499,6 +4397,25 @@ export class GameEngine {
     }
     if (this.braziers.some((b) => b.dead)) {
       this.braziers = this.braziers.filter((b) => !b.dead);
+    }
+    if (this.voidPortals.some((v) => v.dead)) {
+      this.voidPortals = this.voidPortals.filter((v) => !v.dead);
+    }
+  }
+
+  private damageVoidPortal(vp: VoidPortal, dmg: number): void {
+    if (!vp || vp.dead || vp.hp <= 0) return;
+    vp.hp -= dmg;
+    vp.hitFlash = 0.14;
+    if (vp.hp <= 0) {
+      vp.hp = 0;
+      vp.dead = true;
+      this.sound.playExplosion();
+      this.spawnRingBurst(vp.x, vp.y, '#c084fc', 120, 14);
+      this.addFloatingText(vp.x, vp.y - 26, '✦ 裂隙摧毁！', '#e879f9', 18, true, true);
+      this.spawnPickup('xp_epic', vp.x, vp.y, 35);
+      this.spawnPickup('gold', vp.x + 18, vp.y, 45);
+      if (Math.random() < 0.45) this.spawnPickup('magnet', vp.x - 18, vp.y, 1);
     }
   }
 
@@ -3573,10 +4490,40 @@ export class GameEngine {
               e.y += (dy / d) * 130 * dt;
             }
             if (d <= hitLim && doTick) {
-              this.damageEnemy(e, p.damage, 'gale_tornado', 18, 'lightning');
+              const tElem: ElementType = p.isDualFireLightning
+                ? Math.floor(this.time * 4 + e.id) % 2 === 0
+                  ? 'fire'
+                  : 'lightning'
+                : 'lightning';
+              this.damageEnemy(e, p.damage, p.weaponId, 18, tElem);
             }
           }
         });
+        continue;
+      }
+
+      if (p.isTeslaOrb) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.teslaTick = (p.teslaTick || 0) - dt;
+        if (p.teslaTick <= 0) {
+          p.teslaTick = p.evolved ? 0.22 : 0.28;
+          const zapR = (p.evolved ? 260 : 215) * this.getAreaMult();
+          let zaps = 0;
+          const maxZaps = p.evolved ? 6 : 4;
+          this.forEachEnemyNear(p.x, p.y, zapR, (e) => {
+            if (zaps >= maxZaps) return true;
+            const dx = e.x - p.x;
+            const dy = e.y - p.y;
+            if (dx * dx + dy * dy <= zapR * zapR) {
+              zaps++;
+              if (this.lightnings.length < 22) {
+                this.spawnLightning(p.x, p.y, e.x, e.y, p.color, 2.2);
+              }
+              this.damageEnemy(e, p.damage, p.weaponId, 15, 'lightning');
+            }
+          });
+        }
         continue;
       }
 
@@ -3635,6 +4582,12 @@ export class GameEngine {
           this.damageBrazier(b, p.damage);
         }
       }
+      for (const vp of this.voidPortals) {
+        if (vp.dead) continue;
+        if (Math.hypot(vp.x - p.x, vp.y - p.y) <= p.radius + 32) {
+          this.damageVoidPortal(vp, p.damage);
+        }
+      }
 
       let consumed = false;
       this.forEachEnemyNear(p.x, p.y, p.radius, (e) => {
@@ -3648,6 +4601,28 @@ export class GameEngine {
             p.weaponId === 'ult_arrow' || p.weaponId === 'counter_arrow' ? 'arrow_volley' : p.weaponId;
           const elem: ElementType = p.element || 'arcane';
           this.damageEnemy(e, p.damage, sourceKey, p.weaponId === 'arrow_volley' ? 65 : 90, elem);
+
+          // Plague Swarm splits into a fresh parasite when killing a target!
+          if (p.isSwarm && e.dead && this.projectiles.length < 210) {
+            const na = p.angle + (Math.random() - 0.5) * 1.4;
+            this.spawnProjectile({
+              weaponId: p.weaponId,
+              x: e.x,
+              y: e.y,
+              vx: Math.cos(na) * 520,
+              vy: Math.sin(na) * 520,
+              radius: p.radius * 0.9,
+              damage: p.damage * 0.85,
+              pierce: 1,
+              life: 1.5,
+              color: p.color,
+              glowColor: p.glowColor,
+              element: 'poison',
+              homing: true,
+              homingStrength: 9,
+              angle: na,
+            });
+          }
 
           if (p.explodeRadius && p.explodeRadius > 0) {
             const expR = p.explodeRadius;
@@ -3769,6 +4744,38 @@ export class GameEngine {
         continue;
       }
 
+      if (z.kind === 'blizzard_zone') {
+        z.tickTimer -= dt;
+        if (z.tickTimer <= 0) {
+          z.tickTimer = z.tickInterval;
+          this.forEachEnemyNear(z.x, z.y, z.radius, (e) => {
+            const dx = e.x - z.x;
+            const dy = e.y - z.y;
+            if (dx * dx + dy * dy <= z.radius * z.radius) {
+              e.freezeTimer = Math.max(e.freezeTimer, e.isBoss ? 0.35 : 0.9);
+            }
+          });
+        }
+        if (z.life <= 0) this.zones.splice(i, 1);
+        continue;
+      }
+
+      if (z.kind === 'void_well') {
+        const pullR = z.radius * 1.45;
+        const pullSpd = z.pullStrength || 180;
+        this.forEachEnemyNear(z.x, z.y, pullR, (e) => {
+          if (e.isBoss) return;
+          const dx = z.x - e.x;
+          const dy = z.y - e.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq > 16 && dSq <= pullR * pullR) {
+            const d = Math.sqrt(dSq) || 1;
+            e.x += (dx / d) * pullSpd * dt;
+            e.y += (dy / d) * pullSpd * dt;
+          }
+        });
+      }
+
       z.tickTimer -= dt;
       if (z.tickTimer <= 0) {
         z.tickTimer = z.tickInterval;
@@ -3779,7 +4786,7 @@ export class GameEngine {
           const dy = e.y - z.y;
           const lim = z.radius + e.radius;
           if (dx * dx + dy * dy <= lim * lim) {
-            this.damageEnemy(e, z.damage, z.weaponId || 'inferno_meteor', 10, elem);
+            this.damageEnemy(e, z.damage, z.weaponId || 'inferno_meteor', z.kind === 'void_well' ? 0 : 10, elem);
           }
         });
       }
@@ -3790,9 +4797,12 @@ export class GameEngine {
   }
 
   private spawnPickup(type: PickupType, x: number, y: number, value: number): void {
+    const bound = STAGES[this.stageId].arenaHalfSize - 28;
+    const cx = Math.max(-bound, Math.min(bound, x));
+    const cy = Math.max(-bound, Math.min(bound, y));
     if (type.startsWith('xp_') && this.pickups.length > 260) {
       for (const p of this.pickups) {
-        if (p.type.startsWith('xp_') && Math.hypot(p.x - x, p.y - y) < 85) {
+        if (p.type.startsWith('xp_') && Math.hypot(p.x - cx, p.y - cy) < 85) {
           p.value += value;
           if (p.value >= 20) p.type = 'xp_epic';
           else if (p.value >= 12) p.type = 'xp_large';
@@ -3803,22 +4813,29 @@ export class GameEngine {
     this.pickups.push({
       id: this.nextId++,
       type,
-      x,
-      y,
+      x: cx,
+      y: cy,
       value,
       magnetized: false,
       bobOffset: Math.random() * Math.PI * 2,
-      life: 90,
+      life: type === 'meat' ? 180 : 90,
     });
   }
 
   private updatePickups(dt: number): void {
     const pickR = this.getPickupRadius();
+    const isFullHp = this.player.hp >= this.player.maxHp - 0.5;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
       p.life -= dt;
       if (p.life <= 0 && p.type !== 'chest') {
         this.pickups.splice(i, 1);
+        continue;
+      }
+
+      // Full-HP protection: NEVER magnetize or consume health potions when HP is full!
+      if (p.type === 'meat' && isFullHp) {
+        p.magnetized = false;
         continue;
       }
 
@@ -3830,7 +4847,7 @@ export class GameEngine {
       if (dist < attractR) p.magnetized = true;
 
       if (p.magnetized) {
-        const pullSpeed = p.type === 'chest' ? 280 : 650;
+        const pullSpeed = p.type === 'chest' ? 640 : 660;
         p.x += (dx / dist) * pullSpeed * dt;
         p.y += (dy / dist) * pullSpeed * dt;
       }
@@ -3846,7 +4863,8 @@ export class GameEngine {
   private collectPickup(p: Pickup): void {
     const xpMult =
       getGameConfig().economy.xpGainMult *
-      (1 + this.saveData.upgrades.greed * 0.1 + this.player.passives.soul_siphon * 0.14);
+      (1 + this.saveData.upgrades.greed * 0.1 + this.player.passives.soul_siphon * 0.14) *
+      (this.hasRelic('greed_pact') ? 1.35 : 1);
     if (p.type.startsWith('xp_')) {
       this.sound.playXpGem();
       this.player.xp += p.value * xpMult;
@@ -3871,9 +4889,10 @@ export class GameEngine {
       this.addFloatingText(this.player.x, this.player.y - 34, `+${heal} 生命`, '#4ade80', 18, true, true);
     } else if (p.type === 'magnet') {
       this.sound.playUltimate();
-      this.addFloatingText(this.player.x, this.player.y - 38, '✦ 全图灵石磁吸！', '#38bdf8', 18, true, true);
+      this.addFloatingText(this.player.x, this.player.y - 38, '✦ 全图磁吸（含宝箱）！', '#38bdf8', 18, true, true);
       for (const pk of this.pickups) {
-        if (pk.type.startsWith('xp_') || pk.type === 'gold') pk.magnetized = true;
+        // Pull XP, Gold & Chests — NEVER pull health potions!
+        if (pk.type.startsWith('xp_') || pk.type === 'gold' || pk.type === 'chest') pk.magnetized = true;
       }
     } else if (p.type === 'freeze') {
       this.sound.playThunder();
@@ -3941,10 +4960,10 @@ export class GameEngine {
       }
     }
 
-    // 1. Check for Evolution
+    // 1. Check for Evolution (COMPLETELY DECOUPLED: any Lv.5 weapon evolves directly!)
     for (const wId of ALL_WEAPON_IDS) {
       const def = WEAPONS[wId];
-      if (this.player.weapons[wId] === 5 && this.player.passives[def.synergyPassive] >= 1) {
+      if (this.player.weapons[wId] === 5) {
         this.paused = true;
         this.sound.playChest();
         const gained = this.addRunGold(rawBonus, false);
@@ -4085,7 +5104,7 @@ export class GameEngine {
   }
 
   private generateUpgradeChoices(): { choices: UpgradeChoice[]; allMaxed: boolean } {
-    const choiceCount = this.player.charId === 'jiatao' ? 4 : 3;
+    const choiceCount = (this.player.charId === 'jiatao' ? 4 : 3) + (this.hasRelic('greed_pact') ? 1 : 0);
     const pool: UpgradeChoice[] = [];
 
     // 0. Tier-3 Dual-Element Fusions (Highest Priority!)
@@ -4113,15 +5132,16 @@ export class GameEngine {
       }
     }
 
+    // 1. Tier-2 Evolution (COMPLETELY DECOUPLED: Lv.5 directly evolves with zero passive requirement!)
     for (const wId of ALL_WEAPON_IDS) {
       const def = WEAPONS[wId];
-      if (this.player.weapons[wId] === 5 && this.player.passives[def.synergyPassive] >= 1) {
+      if (this.player.weapons[wId] === 5) {
         const el = ELEMENTS[def.element];
         pool.push({
           kind: 'evolve',
           id: wId,
           title: def.evolvedName,
-          subtitle: `★ 超武觉醒 [${el.icon}${el.name}]（${def.name} + ${PASSIVES[def.synergyPassive].name}）`,
+          subtitle: `★ 超武觉醒 [${el.icon}${el.name}]（${def.name} 满级直进二阶！）`,
           description: def.evolvedDesc,
           icon: def.icon,
           color: '#fbbf24',
@@ -4143,12 +5163,14 @@ export class GameEngine {
       const lv = this.player.weapons[wId];
       const def = WEAPONS[wId];
       const el = ELEMENTS[def.element];
+      const partnerFusion = ALL_FUSION_IDS.find((fid) => FUSIONS[fid].ingredients.includes(wId));
+      const fusionHint = partnerFusion ? ` · 三阶：${FUSIONS[partnerFusion].name}` : '';
       if (lv > 0 && lv < 5) {
         pool.push({
           kind: 'weapon',
           id: wId,
           title: def.name,
-          subtitle: `[${el.icon}${el.name}] · 觉醒配对：${PASSIVES[def.synergyPassive].name}`,
+          subtitle: `[${el.icon}${el.name}] Lv.5 直进二阶${fusionHint}`,
           description: def.levelDescs[lv],
           icon: def.icon,
           color: def.color,
@@ -4163,7 +5185,7 @@ export class GameEngine {
           kind: 'weapon',
           id: wId,
           title: def.name,
-          subtitle: `[${el.icon}${el.name}] 觉醒：${PASSIVES[def.synergyPassive].name} ${resHint}`,
+          subtitle: `[${el.icon}${el.name}]${fusionHint} ${resHint}`,
           description: def.levelDescs[0],
           icon: def.icon,
           color: def.color,
@@ -4302,8 +5324,10 @@ export class GameEngine {
         this.player.maxHp += 15;
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
       } else if (id === 'void_barrier') {
-        this.player.maxShield += 28;
-        this.player.shield = Math.min(this.player.maxShield, this.player.shield + 28);
+        if (!this.hasRelic('blood_frenzy')) {
+          this.player.maxShield += 28;
+          this.player.shield = Math.min(this.player.maxShield, this.player.shield + 28);
+        }
       } else if (id === 'soul_siphon') {
         this.siphonTimer = Math.min(this.siphonTimer, 4.0);
       }
@@ -4628,6 +5652,14 @@ export class GameEngine {
       elementCounts: { ...this.frameElementCounts },
       weapons,
       passives,
+      activeRelics: this.player.activeRelics.map((rid) => ({
+        id: rid,
+        icon: RELICS[rid].icon,
+        name: RELICS[rid].name,
+        color: RELICS[rid].color,
+      })),
+      shrinesFound: this.relicShrines.filter((s) => s.collected).length,
+      shrinesTotal: this.relicShrines.length,
       boss: activeBoss
         ? {
             name: activeBoss.bossName || '深渊首领',
@@ -4675,9 +5707,13 @@ export class GameEngine {
       texts: this.texts,
       pickups: this.pickups,
       braziers: this.braziers,
+      relicShrines: this.relicShrines,
+      voidPortals: this.voidPortals,
+      arenaHalfSize: STAGES[this.stageId].arenaHalfSize,
+      arenaBorderColor: STAGES[this.stageId].borderColor,
       orbitBlades: this.getOrbitBladePositions(),
       sanctumRadius: this.getSanctumRadius(),
-      sanctumEvolved: this.player.weapons.crimson_sanctum >= 6,
+      sanctumEvolved: this.player.weapons.crimson_sanctum >= 6 || this.player.fusions.fusion_void_tempest > 0,
       sanctumPulse: this.sanctumPulse,
       freezeFlash: this.freezeFlash,
       ultFlash: this.ultFlash,
