@@ -2,30 +2,30 @@
   "version": 5,
   "economy": {
     "goldGainMult": 0.02,
-    "xpGainMult": 1.15,
-    "altarCostMult": 1.0,
-    "starCostMult": 1.0
+    "xpGainMult": 1,
+    "altarCostMult": 1,
+    "starCostMult": 1
   },
   "difficultyPhases": {
     "earlyEndSec": 180,
     "midEndSec": 390,
     "early": {
-      "hpMult": 1.0,
-      "damageMult": 1.0,
-      "speedMult": 1.0,
+      "hpMult": 5,
+      "damageMult": 1,
+      "speedMult": 1,
       "spawnMult": 0.95,
       "knockbackResist": 0.05
     },
     "mid": {
-      "hpMult": 2.8,
-      "damageMult": 1.45,
+      "hpMult": 80,
+      "damageMult": 1.2,
       "speedMult": 1.15,
       "spawnMult": 1.1,
       "knockbackResist": 0.42
     },
     "late": {
-      "hpMult": 7.4,
-      "damageMult": 2.25,
+      "hpMult": 160,
+      "damageMult": 1.4,
       "speedMult": 1.35,
       "spawnMult": 1.2,
       "knockbackResist": 0.78
@@ -34,42 +34,161 @@
     "maxEnemiesCap": 110
   },
   "monsters": {
-    "hound": { "hp": 40, "damage": 13, "speed": 142 },
-    "skeleton": { "hp": 70, "damage": 16, "speed": 102 },
-    "bat": { "hp": 32, "damage": 12, "speed": 168 },
-    "beholder": { "hp": 106, "damage": 19, "speed": 86 },
-    "golem": { "hp": 320, "damage": 28, "speed": 76 },
-    "bomber": { "hp": 62, "damage": 26, "speed": 160 },
-    "shielder": { "hp": 230, "damage": 22, "speed": 84 },
-    "assassin": { "hp": 82, "damage": 20, "speed": 202 },
-    "frost_mage": { "hp": 115, "damage": 18, "speed": 88 },
-    "necromancer": { "hp": 150, "damage": 17, "speed": 78 },
-    "void_blinker": { "hp": 120, "damage": 22, "speed": 145 },
-    "butcher": { "hp": 380, "damage": 30, "speed": 90 },
-    "broodmother": { "hp": 260, "damage": 21, "speed": 72 },
-    "boss_reaper": { "hp": 4600, "damage": 28, "speed": 114 },
-    "boss_tyrant": { "hp": 14000, "damage": 38, "speed": 114 },
-    "boss_vlad": { "hp": 32000, "damage": 48, "speed": 132 },
-    "boss_abyss": { "hp": 68000, "damage": 60, "speed": 114 },
-    "boss_sargeras": { "hp": 68000, "damage": 60, "speed": 114 },
-    "boss_freya": { "hp": 78000, "damage": 62, "speed": 118 },
-    "boss_nzoth": { "hp": 92000, "damage": 66, "speed": 122 }
+    "hound": {
+      "hp": 40,
+      "damage": 13,
+      "speed": 142
+    },
+    "skeleton": {
+      "hp": 70,
+      "damage": 16,
+      "speed": 102
+    },
+    "bat": {
+      "hp": 32,
+      "damage": 12,
+      "speed": 168
+    },
+    "beholder": {
+      "hp": 106,
+      "damage": 19,
+      "speed": 86
+    },
+    "golem": {
+      "hp": 320,
+      "damage": 28,
+      "speed": 76
+    },
+    "bomber": {
+      "hp": 62,
+      "damage": 26,
+      "speed": 160
+    },
+    "shielder": {
+      "hp": 230,
+      "damage": 22,
+      "speed": 84
+    },
+    "assassin": {
+      "hp": 82,
+      "damage": 20,
+      "speed": 202
+    },
+    "frost_mage": {
+      "hp": 115,
+      "damage": 18,
+      "speed": 88
+    },
+    "necromancer": {
+      "hp": 150,
+      "damage": 17,
+      "speed": 78
+    },
+    "void_blinker": {
+      "hp": 120,
+      "damage": 22,
+      "speed": 145
+    },
+    "butcher": {
+      "hp": 380,
+      "damage": 30,
+      "speed": 90
+    },
+    "broodmother": {
+      "hp": 260,
+      "damage": 21,
+      "speed": 72
+    },
+    "boss_reaper": {
+      "hp": 4600,
+      "damage": 28,
+      "speed": 114
+    },
+    "boss_tyrant": {
+      "hp": 14000,
+      "damage": 38,
+      "speed": 114
+    },
+    "boss_vlad": {
+      "hp": 32000,
+      "damage": 48,
+      "speed": 132
+    },
+    "boss_abyss": {
+      "hp": 68000,
+      "damage": 60,
+      "speed": 114
+    },
+    "boss_sargeras": {
+      "hp": 68000,
+      "damage": 60,
+      "speed": 114
+    },
+    "boss_freya": {
+      "hp": 78000,
+      "damage": 62,
+      "speed": 118
+    },
+    "boss_nzoth": {
+      "hp": 92000,
+      "damage": 66,
+      "speed": 122
+    }
   },
   "stageEnemyPools": {
     "blood_citadel": {
-      "enemies": ["hound", "skeleton", "bat", "beholder", "golem", "bomber", "shielder", "necromancer"],
+      "enemies": [
+        "hound",
+        "skeleton",
+        "bat",
+        "beholder",
+        "golem",
+        "bomber",
+        "shielder",
+        "necromancer"
+      ],
       "allowRushEvent": false
     },
     "molten_abyss": {
-      "enemies": ["hound", "skeleton", "bat", "beholder", "golem", "bomber", "shielder", "assassin", "butcher", "broodmother"],
+      "enemies": [
+        "hound",
+        "skeleton",
+        "bat",
+        "beholder",
+        "golem",
+        "bomber",
+        "shielder",
+        "assassin",
+        "butcher",
+        "broodmother"
+      ],
       "allowRushEvent": true
     },
     "frost_sanctum": {
-      "enemies": ["hound", "skeleton", "frost_mage", "necromancer", "shielder", "golem", "butcher", "broodmother"],
+      "enemies": [
+        "hound",
+        "skeleton",
+        "frost_mage",
+        "necromancer",
+        "shielder",
+        "golem",
+        "butcher",
+        "broodmother"
+      ],
       "allowRushEvent": false
     },
     "void_rift": {
-      "enemies": ["bat", "beholder", "frost_mage", "necromancer", "void_blinker", "assassin", "butcher", "broodmother", "golem"],
+      "enemies": [
+        "bat",
+        "beholder",
+        "frost_mage",
+        "necromancer",
+        "void_blinker",
+        "assassin",
+        "butcher",
+        "broodmother",
+        "golem"
+      ],
       "allowRushEvent": true
     }
   },
@@ -78,13 +197,34 @@
     "globalReactionDamageMult": 1.45,
     "weaponDamageMults": {},
     "reactionConfigs": {
-      "melt": { "damageMult": 2.15, "cooldownSec": 0.45 },
-      "superconduct": { "damageMult": 1.55, "cooldownSec": 0.45 },
-      "overload": { "damageMult": 1.65, "cooldownSec": 0.48 },
-      "toxic_combustion": { "damageMult": 1.5, "cooldownSec": 0.48 },
-      "frostbite": { "damageMult": 1.45, "cooldownSec": 0.55 },
-      "venom_conduct": { "damageMult": 1.45, "cooldownSec": 0.48 },
-      "arcane_echo": { "damageMult": 1.55, "cooldownSec": 0.45 }
+      "melt": {
+        "damageMult": 2.15,
+        "cooldownSec": 0.45
+      },
+      "superconduct": {
+        "damageMult": 1.55,
+        "cooldownSec": 0.45
+      },
+      "overload": {
+        "damageMult": 1.65,
+        "cooldownSec": 0.48
+      },
+      "toxic_combustion": {
+        "damageMult": 1.5,
+        "cooldownSec": 0.48
+      },
+      "frostbite": {
+        "damageMult": 1.45,
+        "cooldownSec": 0.55
+      },
+      "venom_conduct": {
+        "damageMult": 1.45,
+        "cooldownSec": 0.48
+      },
+      "arcane_echo": {
+        "damageMult": 1.55,
+        "cooldownSec": 0.45
+      }
     }
   },
   "audio": {
@@ -101,9 +241,24 @@
   },
   "customAssets": {
     "characters": {
-      "jiatao": { "portrait": "", "sprite": "", "spriteMode": "medallion", "spriteScale": 1.0 },
-      "wangping": { "portrait": "", "sprite": "", "spriteMode": "medallion", "spriteScale": 1.0 },
-      "huanghongjia": { "portrait": "", "sprite": "", "spriteMode": "medallion", "spriteScale": 1.0 }
+      "jiatao": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      },
+      "wangping": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      },
+      "huanghongjia": {
+        "portrait": "",
+        "sprite": "",
+        "spriteMode": "medallion",
+        "spriteScale": 1
+      }
     },
     "enemies": {},
     "stages": {
